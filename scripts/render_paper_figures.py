@@ -62,6 +62,9 @@ COLORS = {
     "flow_arrow": "#D5D9DD",
     "rule": "#8A8A8A",
     "edge_light": "#C9CFD4",
+    # Figure 2: validation split (a lighter step of the development teal) and the held-out test.
+    "teal_light": "#5FB0B2",
+    "held_out": "#2E3338",
 }
 
 
@@ -735,161 +738,261 @@ def figure_search_space(output: Path, source: Path) -> None:
 
 
 def figure1(output: Path, source: Path) -> None:
-    """Benchmark structure and distinct development/final evaluation regimes."""
+    """Benchmark structure: sites within substrates (A), development comparisons (B), frozen held-out evaluation (C)."""
     counts = benchmark_split_table(source).set_index("split")["pair_count"]
-    figure, axes = plt.subplots(
-        1, 3, figsize=(7.15, 4.25), gridspec_kw={"width_ratios": [1, 1.22, 1.20]}
-    )
-    for axis, letter in zip(axes, "ABC"):
-        axis.set(xlim=(0, 1), ylim=(0, 1))
-        axis.set_axis_off()
-        panel_label(axis, letter)
-    a, b, c = axes
+    n_train, n_valid, n_test = (int(counts[name]) for name in ("Train", "Validation", "Test"))
+    n_dev, n_all = n_train + n_valid, n_train + n_valid + n_test
+    width = TEXTWIDTH_IN
+    ink, muted = COLORS["text"], COLORS["text_muted"]
+    navy, teal, held_out = COLORS["scale_substrate"], COLORS["teal"], COLORS["held_out"]
+    step, arrow_color, rule = COLORS["step"], COLORS["rule"], COLORS["edge_light"]
+    body, small, card_title, pad, head = 6.9, 6.6, 7.1, 0.075, 0.30
+    title_drop = 0.24  # title band inside a card
+    margin = 0.04
+    splits = [
+        ("Train", "fit weights", teal, n_train),
+        ("Validation", "pick checkpoint and threshold", COLORS["teal_light"], n_valid),
+        ("Test", "final evaluation", held_out, n_test),
+    ]
 
-    def txt(ax, x, y, text, size=7, color=None, weight="normal", ha="left"):
-        ax.text(
-            x,
-            y,
-            text,
-            fontsize=size,
-            color=color or COLORS["ink"],
-            fontweight=weight,
-            ha=ha,
-            va="center",
-            linespacing=1.3,
-        )
+    class Canvas:
+        """Inches with y running down from the top; tracks the lowest drawn point so the height can be fitted."""
 
-    def arrow(ax, start, end, color=COLORS["gray"], style="-|>"):
-        ax.add_patch(
-            FancyArrowPatch(
-                start,
-                end,
-                arrowstyle=style,
-                mutation_scale=8,
-                color=color,
-                lw=0.9,
-                shrinkA=0,
-                shrinkB=0,
+        def __init__(self, height: float) -> None:
+            self.height = height
+            self.figure = plt.figure(figsize=(width, height))
+            self.ax = self.figure.add_axes((0, 0, 1, 1))
+            self.ax.set(xlim=(0, width), ylim=(height, 0))
+            self.ax.set_axis_off()
+            self.renderer = self.figure.canvas.get_renderer()
+            self.low = 0.0
+
+        def mark_low(self, y: float) -> None:
+            self.low = max(self.low, y)
+
+        def text(self, x, y, value, size, color=None, weight="normal", ha="left", va="top", ls=1.18):
+            self.ax.text(x, y, value, fontsize=size, color=color or ink, fontweight=weight, ha=ha, va=va,
+                         linespacing=ls, zorder=6)
+
+        def width(self, value: str, size: float, weight: str = "normal") -> float:
+            item = self.ax.text(0, 0, value, fontsize=size, fontweight=weight)
+            result = item.get_window_extent(self.renderer).width / self.figure.dpi
+            item.remove()
+            return result
+
+        def wrap(self, value: str, size: float, max_width: float, weight: str = "normal") -> str:
+            lines, current = [], ""
+            for word in value.split():
+                trial = f"{current} {word}".strip()
+                if current and self.width(trial, size, weight) > max_width:
+                    lines.append(current)
+                    current = word
+                else:
+                    current = trial
+            return "\n".join(lines + [current])
+
+        def box(self, x, y, w, h, color, rounding=0.05, zorder=1):
+            self.ax.add_patch(
+                FancyBboxPatch((x, y), w, h, boxstyle=f"round,pad=0,rounding_size={rounding}", facecolor=color,
+                               edgecolor="none", zorder=zorder)
             )
-        )
+            self.mark_low(y + h)
 
-    for ax, title, color in zip(
-        axes,
-        [
-            "Sites within substrates",
-            "Development comparisons",
-            "Frozen held-out evaluation",
-        ],
-        [COLORS["blue"], COLORS["teal"], COLORS["red"]],
-    ):
-        ax.set_title(title, loc="left", fontsize=9, fontweight="bold", pad=13)
-        ax.plot([0, 1], [0.99, 0.99], color=color, lw=1.2)
+        def line(self, xs, ys, color, lw):
+            self.ax.plot(xs, ys, color=color, lw=lw, zorder=3, solid_capstyle="butt")
 
-    txt(a, 0, 0.93, "COMPLETE INVERTED-Alu PAIR", 7, COLORS["blue"], "bold")
-    add_asset(a, "benchmark_pair_unit_editorial", (0.00, 0.69, 1, 0.21))
-    a.plot(
-        [0.07, 0.07, 0.94, 0.94],
-        [0.69, 0.665, 0.665, 0.69],
-        color=COLORS["blue"],
-        lw=0.8,
-    )
-    txt(a, 0.5, 0.625, "one partition / resampling unit", 6.8, ha="center")
-    txt(a, 0, 0.535, "Labels at individual adenosines", 7.3, weight="bold")
-    for y, face, edge, label, threshold in [
-        (0.465, COLORS["green"], COLORS["green"], "Edited", "≥15%"),
-        (0.370, "white", COLORS["blue"], "Nonedited", "<1%"),
-        (0.275, "white", COLORS["gray"], "Intermediate", "excluded"),
-    ]:
-        a.scatter([0.04], [y], s=27, facecolor=face, edgecolor=edge, lw=1)
-        txt(a, 0.12, y, label, 7.1, edge)
-        txt(a, 0.97, y, threshold, 7.1, ha="right")
-    a.plot([0, 1], [0.205, 0.205], color="#D4DEE3", lw=0.7)
-    txt(a, 0, 0.155, "884 pairs · four individual tissues", 7)
-    txt(a, 0, 0.087, "Combined is a pooled endpoint", 6.8, COLORS["gray"])
-    txt(a, 0, 0.025, "Structure and site marks are schematic.", 6.2, COLORS["gray"])
+        def arrow(self, start, end, color=arrow_color, lw=0.8):
+            self.ax.add_patch(
+                FancyArrowPatch(start, end, arrowstyle="-|>", mutation_scale=6.5, color=color, lw=lw, zorder=4,
+                                shrinkA=0, shrinkB=0)
+            )
 
-    txt(
-        b,
-        0,
-        0.93,
-        f"{int(counts['Train'] + counts['Validation'])} DEVELOPMENT PAIRS",
-        7,
-        COLORS["teal"],
-        "bold",
-    )
-    # The five rows are outer iterations; the diagonal denotes held-out pairs.
-    x0, y0, w, h = 0.18, 0.85, 0.135, 0.050
-    for row in range(5):
-        txt(b, 0.03, y0 - row * 0.068 + h / 2, f"F{row + 1}", 6.3, COLORS["gray"])
-        for col in range(5):
-            b.add_patch(
-                plt.Rectangle(
-                    (x0 + col * 0.154, y0 - row * 0.068),
-                    w,
-                    h,
-                    facecolor=COLORS["teal"] if row == col else "#EDF2F5",
-                    edgecolor="white",
-                    lw=0.5,
+        def bracket(self, x0, x1, y, tick, color, lw=0.8):
+            """Square bracket; tick > 0 points the ends down, tick < 0 up."""
+            self.line([x0, x0, x1, x1], [y + tick, y, y, y + tick], color, lw)
+
+        def duplex(self, x, y, w):
+            """The shared duplex drawing with its site marks; returns the art's left, right and bottom."""
+            h = 0.95 * w / (0.86 * 400 / 96)
+            axis = self.ax.inset_axes((x / width, 1 - (y + h) / self.height, w / width, h / self.height),
+                                      transform=self.ax.transAxes, zorder=3)
+            axis.set(xlim=(0, 1), ylim=(0, 1))
+            axis.set_axis_off()
+            draw_duplex_art(axis, labels=True, sites=True)
+            self.mark_low(y + h)
+            return x + 0.025 * w, x + 0.975 * w, y + 0.93 * h
+
+    def heading(cv, x, y, letter, title):
+        cv.text(x, y, letter, 11, weight="bold")
+        cv.text(x + 0.24, y + 0.025, title, 8.8)
+
+    def card(cv, x, y, w, h, color, title, zorder=1):
+        fill = _mix_white(color, 0.13)
+        cv.box(x, y, w, h, fill, zorder=zorder)
+        cv.text(x + pad, y + 0.105, title, card_title, color=_readable(color, fill), weight="bold")
+
+    # Panel A: the pair as the unit, and the site labels.
+    def panel_a(cv, x, y0, w):
+        heading(cv, x, y0, "A", "Sites within substrates")
+        y = y0 + head
+        left, right, bottom = cv.duplex(x + pad + 0.07, y + title_drop, w - (2 * pad + 0.09))
+        yb = bottom + 0.06
+        x0, x1 = left + 0.025 * (right - left), right - 0.015 * (right - left)
+        cv.bracket(x0, x1, yb, -0.045, navy, lw=0.8)
+        cv.text((x0 + x1) / 2, yb + 0.035, "one partition / resampling unit", body - 0.2, ha="center")
+        y_card = yb + 0.035 + 0.115 + pad
+        card(cv, x, y, w, y_card - y, navy, "COMPLETE INVERTED-Alu PAIR", zorder=0)
+        cv.mark_low(y_card)
+        kx, kw, ky = x + 0.02, w - 0.02, y_card + 0.11
+        cv.text(kx, ky, "Labels at individual adenosines", 7.1, weight="bold")
+        ky += 0.205
+        for label, face, edge, threshold in [
+            ("Edited", COLORS["green"], COLORS["green"], "≥15%"),
+            ("Nonedited", "white", COLORS["blue"], "<1%"),
+            ("Intermediate", "white", COLORS["gray"], "excluded"),
+        ]:
+            cv.ax.scatter([kx + 0.055], [ky], s=27, facecolor=face, edgecolor=edge, lw=1.0, zorder=5)
+            cv.text(kx + 0.15, ky, label, body, color=_readable(edge, "#FFFFFF"), va="center")
+            cv.text(kx + kw - 0.03, ky, threshold, body, va="center", ha="right")
+            ky += 0.165
+        ky -= 0.055
+        cv.line([kx, kx + kw], [ky, ky], rule, 0.7)
+        ky += 0.055
+        for value, size, color in [
+            (f"{n_all} pairs · four individual tissues", 6.9, ink),
+            ("Combined is a pooled endpoint", 6.6, muted),
+            ("Structure and site marks are schematic.", 6.3, muted),
+        ]:
+            cv.text(kx, ky, value, size, color=color)
+            ky += 0.14 if size > 6.5 else 0.13
+        cv.mark_low(ky)
+
+    # Panel B: five pair-disjoint folds, then reference and candidate scored on the same held-out pairs.
+    def panel_b(cv, x, y0, w):
+        heading(cv, x, y0, "B", "Development comparisons")
+        y = y0 + head
+        inner_x, inner_w = x + pad, w - 2 * pad
+        yg = y + title_drop + 0.02
+        label_w, gx, gy, cell_h = 0.21, 0.035, 0.028, 0.092
+        cell_w = (inner_w - label_w - 4 * gx) / 5
+        for row in range(5):
+            yy = yg + row * (cell_h + gy)
+            cv.text(inner_x + 0.02, yy + cell_h / 2, f"F{row + 1}", 6.4, color=muted, va="center")
+            for col in range(5):
+                cv.ax.add_patch(
+                    plt.Rectangle((inner_x + label_w + col * (cell_w + gx), yy), cell_w, cell_h,
+                                  facecolor=teal if row == col else "white", edgecolor="none", zorder=2)
                 )
-            )
-    b.add_patch(plt.Rectangle((0.18, 0.497), 0.055, 0.019, color=COLORS["teal"], lw=0))
-    txt(b, 0.265, 0.506, "outer-held pairs", 6.5)
-    b.add_patch(plt.Rectangle((0.18, 0.455), 0.055, 0.019, color="#EDF2F5", lw=0))
-    txt(b, 0.265, 0.465, "remaining development pairs", 6.5)
-    txt(b, 0.25, 0.391, "Common reference", 7, COLORS["blue"], "bold", ha="center")
-    txt(b, 0.79, 0.391, "Candidate", 7, COLORS["purple"], "bold", ha="center")
-    b.plot([0.05, 0.46], [0.365, 0.365], color=COLORS["blue"], lw=1.1)
-    b.plot([0.58, 0.99], [0.365, 0.365], color=COLORS["purple"], lw=1.1)
-    arrow(b, (0.25, 0.35), (0.45, 0.29), COLORS["blue"])
-    arrow(b, (0.79, 0.35), (0.59, 0.29), COLORS["purple"])
-    txt(b, 0.52, 0.258, "Same held-out pairs", 7.1, weight="bold", ha="center")
-    txt(b, 0.52, 0.188, "Effect + pair-clustered interval", 7, ha="center")
-    txt(b, 0.02, 0.093, "Matched / falsification controls", 6.7, COLORS["gray"])
-    txt(
-        b,
-        0.02,
-        0.040,
-        "Adaptive discovery; screen exceptions in SI.",
-        6.2,
-        COLORS["gray"],
-    )
+        yl = yg + 5 * cell_h + 4 * gy + 0.10
+        swatch_w, swatch_h = 0.17, 0.075
+        items = [(teal, "outer-held pairs"), ("white", "remaining development pairs")]
+        one_row = (2 * (swatch_w + 0.06) + sum(cv.width(s, 6.5) for _, s in items) + 0.16
+                   <= inner_w - label_w + 0.02)
+        fits = swatch_w + 0.06 + max(cv.width(s, 6.5) for _, s in items) <= inner_w - label_w
+        lx = inner_x + (label_w if fits else 0.02)
+        x_start = lx
+        for k, (face, value) in enumerate(items):
+            cv.ax.add_patch(plt.Rectangle((lx, yl - swatch_h / 2), swatch_w, swatch_h, facecolor=face,
+                                          edgecolor="none", zorder=2))
+            cv.text(lx + swatch_w + 0.06, yl, value, 6.5, va="center")
+            if one_row:
+                lx += swatch_w + 0.06 + cv.width(value, 6.5) + 0.16
+            elif k == 0:
+                yl += 0.135
+                lx = x_start
+        y_card = yl + 0.06 + pad
+        card(cv, x, y, w, y_card - y, teal, f"{n_dev} DEVELOPMENT PAIRS", zorder=0)
+        cv.mark_low(y_card)
 
-    txt(c, 0, 0.93, "RESTORE PUBLISHED SPLIT ROLES", 7, COLORS["red"], "bold")
-    for x, label, key, color, role in [
-        (0.15, "Train", "Train", COLORS["blue"], "fit weights"),
-        (0.5, "Validation", "Validation", COLORS["green"], "checkpoint /\nthreshold"),
-        (0.85, "Test", "Test", COLORS["red"], "unseen pairs"),
-    ]:
-        c.plot([x - 0.13, x + 0.13], [0.846, 0.846], color=color, lw=2.8)
-        txt(c, x, 0.886, label, 7, color, "bold", ha="center")
-        txt(c, x, 0.790, f"{int(counts[key])} pairs", 6.9, ha="center")
-        txt(c, x, 0.721, role, 6.4, ha="center")
-    # Train and validation determine the specification. Test bypasses fitting.
-    arrow(c, (0.15, 0.67), (0.30, 0.575), COLORS["blue"])
-    arrow(c, (0.5, 0.67), (0.5, 0.575), COLORS["green"])
-    c.plot([0.09, 0.70], [0.558, 0.558], color=COLORS["navy"], lw=1.2)
-    txt(
-        c, 0.39, 0.507, "FROZEN SPECIFICATION", 7.1, COLORS["navy"], "bold", ha="center"
-    )
-    txt(c, 0.39, 0.444, "weights · preprocessing", 6.7, ha="center")
-    txt(c, 0.39, 0.395, "thresholds · second stage", 6.7, ha="center")
-    c.plot([0.09, 0.70], [0.353, 0.353], color="#D4DEE3", lw=0.8)
-    arrow(c, (0.39, 0.33), (0.39, 0.244), COLORS["navy"])
-    c.plot([0.85, 0.85], [0.67, 0.270], color=COLORS["red"], lw=0.9)
-    arrow(c, (0.85, 0.270), (0.67, 0.211), COLORS["red"])
-    txt(c, 0.43, 0.199, "Final evaluation", 7.6, weight="bold", ha="center")
-    txt(c, 0.43, 0.130, "Selected predictor and comparators", 6.8, ha="center")
-    txt(
-        c,
-        0.02,
-        0.040,
-        "All choices fixed before the final test.",
-        6.2,
-        COLORS["gray"],
-    )
+        y = y_card + 0.11
+        chip_h = 0.20
+        chips = [("Common reference", COLORS["blue"]), ("Candidate", COLORS["purple"])]
+        widths = [cv.width(value, 7.0, "bold") + 0.15 for value, _ in chips]
+        free = max(w - sum(widths), 0.0)
+        centers = [x + free / 3 + widths[0] / 2, x + 2 * free / 3 + widths[0] + widths[1] / 2]
+        for (value, color), cx, cw in zip(chips, centers, widths):
+            fill = _mix_white(color, 0.13)
+            cv.box(cx - cw / 2, y, cw, chip_h, fill, rounding=0.04)
+            cv.text(cx, y + chip_h / 2, value, 7.0, color=_readable(color, fill), weight="bold", ha="center",
+                    va="center")
+        y_box = y + chip_h + 0.13
+        same, effect = "Same held-out pairs", "Effect + pair-clustered interval"
+        box_w = min(w - 0.02, max(cv.width(effect, small), cv.width(same, 7.1, "bold")) + 0.30)
+        mid = x + w / 2
+        for cx in centers:
+            cv.arrow((cx, y + chip_h + 0.02), (mid - 0.22 if cx < mid else mid + 0.22, y_box - 0.012), lw=0.85)
+        cv.box(x + (w - box_w) / 2, y_box, box_w, 0.34, step)
+        cv.text(mid, y_box + 0.07, same, 7.1, weight="bold", ha="center")
+        cv.text(mid, y_box + 0.205, effect, small, ha="center")
+        y = y_box + 0.34 + 0.08
+        for value, size in [("Matched / falsification controls", 6.6),
+                            ("Adaptive discovery; screen exceptions in SI.", 6.3)]:
+            value = cv.wrap(value, size, w)
+            cv.text(x, y, value, size, color=muted, ls=1.12)
+            y += 0.14 + 0.105 * value.count("\n")
+        cv.mark_low(y)
 
-    figure.subplots_adjust(left=0.035, right=0.98, top=0.90, bottom=0.05, wspace=0.27)
-    save(figure, output, "figure1_systematic_dissection")
+    # Panel C: the published split's roles; everything is frozen before the test is scored.
+    def split_height(cv, w, purpose):
+        lines = cv.wrap(purpose, small, w - 2 * pad).count("\n") + 1
+        return 0.10 + 0.145 + lines * 0.112 + 0.03 + 0.13 + 0.035
+
+    def panel_c(cv, x, y0, w):
+        heading(cv, x, y0, "C", "Frozen held-out evaluation")
+        gap = 0.05
+        need_v = max(cv.width("VALIDATION", card_title, "bold") + 0.12, cv.width("pick checkpoint", small) + 2 * pad + 0.03)
+        rest = (w - 2 * gap - need_v) / 2
+        ws = [rest, need_v, rest]
+        xs = [x, x + rest + gap, x + rest + gap + need_v + gap]
+        yt = y0 + head
+        cv.text((xs[0] + xs[1] + ws[1]) / 2, yt, f"together = B’s {n_dev} development pairs", 6.5,
+                color=_readable(teal, "#FFFFFF"), ha="center")
+        cv.bracket(xs[0] + 0.02, xs[1] + ws[1] - 0.02, yt + 0.165, 0.045, teal, lw=0.85)
+        y = yt + 0.165 + 0.075
+        h = max(split_height(cv, ww, purpose) for (_, purpose, _, _), ww in zip(splits, ws))
+        for (name, purpose, color, n), xx, ww in zip(splits, xs, ws):
+            fill = _mix_white(color, 0.13)
+            cv.box(xx, y, ww, h, fill)
+            cv.text(xx + ww / 2, y + 0.10, name.upper(), card_title, color=_readable(color, fill), weight="bold",
+                    ha="center")
+            cv.text(xx + ww / 2, y + 0.245, cv.wrap(purpose, small, ww - 2 * pad), small, ha="center", ls=1.12)
+            cv.text(xx + ww / 2, y + h - 0.055, f"{n} pairs", body, ha="center", va="bottom")
+        yf = y + h + 0.17
+        fw = xs[1] + ws[1] - xs[0]
+        for k in (0, 1):
+            cv.arrow((xs[k] + ws[k] / 2, y + h + 0.02), (xs[0] + fw / 2 + (-0.25 if k == 0 else 0.25), yf - 0.012))
+        items = cv.wrap("weights, preprocessing, thresholds, second stage", small, fw - 0.16)
+        fh = 0.21 + (items.count("\n") + 1) * 0.11
+        cv.box(xs[0], yf, fw, fh, step)
+        cv.text(xs[0] + fw / 2, yf + 0.07, "FROZEN SPECIFICATION", card_title, weight="bold", ha="center")
+        cv.text(xs[0] + fw / 2, yf + 0.20, items, small, ha="center", ls=1.12)
+        ye = yf + fh + 0.15
+        cv.arrow((xs[0] + fw / 2, yf + fh + 0.015), (xs[0] + fw / 2, ye - 0.012))
+        cv.arrow((xs[2] + ws[2] / 2, y + h + 0.02), (xs[2] + ws[2] / 2, ye - 0.012), color=held_out, lw=0.9)
+        eh = 0.36
+        cv.box(x, ye, w, eh, held_out)
+        cv.text(x + w / 2, ye + 0.115, "Final evaluation", 7.4, color="white", weight="bold", ha="center",
+                va="center")
+        cv.text(x + w / 2, ye + 0.255, "Selected predictor and comparators", 6.4, color="white", ha="center",
+                va="center")
+        y = ye + eh + 0.10
+        cv.text(x, y, "Every choice was fixed before the test was scored.", 6.3, color=muted)
+        cv.mark_low(y + 0.12)
+
+    def draw(cv):
+        wa, wb, gap = 2.06, 2.30, 0.17
+        wc = width - 2 * margin - wa - wb - 2 * gap
+        panel_a(cv, margin, 0.03, wa)
+        panel_b(cv, margin + wa + gap, 0.03, wb)
+        panel_c(cv, margin + wa + gap + wb + gap, 0.03, wc)
+
+    probe = Canvas(12.0)
+    draw(probe)
+    height = round(probe.low + 0.03, 3)
+    plt.close(probe.figure)
+    canvas = Canvas(height)
+    draw(canvas)
+    save(canvas.figure, output, "figure1_systematic_dissection")
 
 
 def scope_tables(source: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
