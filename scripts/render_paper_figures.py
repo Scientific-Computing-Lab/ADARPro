@@ -65,6 +65,12 @@ COLORS = {
     # Figure 2: validation split (a lighter step of the development teal) and the held-out test.
     "teal_light": "#5FB0B2",
     "held_out": "#2E3338",
+    # Figure 3: lineage marks and status bands.
+    "lineage_nonhuman": "#E69F00",
+    "lineage_cross": "#8C8C8C",
+    "band_human": "#EAF1F7",
+    "band_nonhuman": "#F4F4F4",
+    "grid": "#E3E3E3",
 }
 
 
@@ -1035,8 +1041,41 @@ def scope_tables(source: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame
     return diagonal, baseline, transfer
 
 
+def _scope_swarm(values: np.ndarray, diameter: float) -> np.ndarray:
+    """Deterministic one-dimensional beeswarm; returns each dot's side offset.
+
+    `values` are positions along the value axis and `diameter` is the marker diameter, both in inches. Taken in value
+    order, each dot goes to the free side offset closest to the centre line (ties alternate sides), so no two markers
+    overlap.
+    """
+    spacing = diameter * 1.06
+    order = np.argsort(values, kind="stable")
+    placed, offsets, balance = [], np.zeros(len(values)), 0
+    for index in order:
+        y = values[index]
+        blocked = [
+            (
+                px - np.sqrt(spacing * spacing - (y - py) ** 2),
+                px + np.sqrt(spacing * spacing - (y - py) ** 2),
+            )
+            for px, py in placed
+            if abs(y - py) < spacing
+        ]
+        candidates = [0.0] + [a for a, _ in blocked] + [b for _, b in blocked]
+        free = [c for c in candidates if all(not (a + 1e-9 < c < b - 1e-9) for a, b in blocked)]
+        best = min(abs(c) for c in free)
+        ties = sorted({round(c, 9) for c in free if abs(abs(c) - best) < 1e-9})
+        offset = ties[0] if (balance > 0 and len(ties) > 1) else ties[-1]
+        balance += int(np.sign(offset))
+        offsets[index] = offset
+        placed.append((offset, y))
+    return offsets
+
+
 def figure_scope(output: Path, source: Path) -> None:
-    """Show how much sequence--structure models capture and where they transfer."""
+    """Transfer of AdarEdit's compact model across contexts (A) and the same cells grouped by transfer type (B)."""
+    from matplotlib import patheffects
+
     within, baseline, transfer = scope_tables(source)
     contexts = [
         "Artery",
@@ -1055,237 +1094,314 @@ def figure_scope(output: Path, source: Path) -> None:
         "Skeletal muscle",
         "Combined",
         "Octopus",
-        "Ptychodera",
-        "Strongylocentrotus",
+        "Acorn worm",
+        "Sea urchin",
     ]
     human_n = len(CONTEXTS)
-    figure = plt.figure(figsize=(7.0, 6.25))
-    grid = figure.add_gridspec(
-        2,
-        2,
-        width_ratios=[0.92, 1.25],
-        height_ratios=[1.06, 0.94],
-        hspace=0.48,
-        wspace=0.42,
-    )
-    ax_a = figure.add_subplot(grid[0, 0])
-    ax_b = figure.add_subplot(grid[:, 1])
-    ax_c = figure.add_subplot(grid[1, 0])
+    human, tissues = set(CONTEXTS), set(CONTEXTS[:4])
 
-    context_key = figure.add_axes([0.10, 0.888, 0.86, 0.073])
-    context_key.set_axis_off()
-    context_key.set(xlim=(0, 1), ylim=(0, 1))
-    for x0, x1, color, title, detail in [
-        (0, 0.56, COLORS["blue"], "HUMAN", "Four tissues + Combined (pooled)"),
-        (
-            0.60,
-            1,
-            COLORS["amber"],
-            "NONHUMAN",
-            "Three independently constructed datasets",
-        ),
+    width = TEXTWIDTH_IN
+    ink, muted = COLORS["text"], COLORS["text_muted"]
+    # Colour and shape code the lineage: human circles, nonhuman diamonds, cross-lineage triangles.
+    lineage_color = {"human": COLORS["blue"], "nonhuman": COLORS["lineage_nonhuman"], "cross": COLORS["lineage_cross"]}
+    lineage_marker = {"human": "o", "nonhuman": "D", "cross": "^"}
+    marker_area = {"o": 1.0, "D": 0.62, "^": 0.85}  # equalizes the visual size of the three shapes
+    band_color = {"human": COLORS["band_human"], "nonhuman": COLORS["band_nonhuman"]}
+    sizes = dict(letter=11, title=8.6, sub=6.6, tick=7.0, label=7.4, cell=6.3, cbar=6.6, key=6.8, legend=6.6)
+    cmap = plt.get_cmap("YlGnBu")
+    norm = Normalize(0.65, 0.94)
+    colorbar_ticks = [0.65, 0.70, 0.75, 0.80, 0.85, 0.90]
+    auroc_ticks = [0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95]
+    dot, mean_half = 0.055, 0.085  # marker diameter and half-width of a group-mean bar, inches
+    halo = [patheffects.Stroke(linewidth=3.0, foreground="white"), patheffects.Normal()]
+
+    # Panel B groups. Matched contexts are split by lineage; the Combined<->tissue cells share data and are drawn
+    # hollow inside the human-transfer group, whose mean still covers all of its cells.
+    heatmap_values = baseline.loc[contexts, contexts].to_numpy()
+    cells = transfer.copy()
+    cells["combined_tissue"] = ((cells.train_context == "Combined") & cells.eval_context.isin(tissues)) | (
+        (cells.eval_context == "Combined") & cells.train_context.isin(tissues)
+    )
+    if cells.combined_tissue.sum() != 8 or not (
+        cells.loc[cells.combined_tissue, "transfer_group"] == "Across human endpoints"
+    ).all():
+        raise RuntimeError("Expected eight Combined-tissue cells, all among the human-endpoint transfers")
+    matched = cells.transfer_group == "Matched context"
+    groups = []
+    for lineage, tick, rows in [
+        ("human", "Matched", cells[matched & cells.train_context.isin(human)]),
+        ("human", "Transfer", cells[cells.transfer_group == "Across human endpoints"]),
+        ("nonhuman", "Matched", cells[matched & ~cells.train_context.isin(human)]),
+        ("nonhuman", "Transfer", cells[cells.transfer_group == "Across nonhuman datasets"]),
+        ("cross", "Cross-\nlineage", cells[cells.transfer_group == "Across human/nonhuman"]),
     ]:
-        context_key.plot([x0, x1], [0.85, 0.85], color=color, lw=1.4)
-        context_key.text(x0, 0.57, title, fontsize=7, fontweight="bold", color=COLORS["ink"])
-        context_key.text(x0, 0.15, detail, fontsize=6.6, color=COLORS["gray"])
-
-    panel_label(ax_a, "A")
-    baseline_within = (
-        within[within.variant == "baseline"].set_index("train_context").loc[contexts]
-    )
-    ypos = np.arange(len(contexts))
-    ax_a.scatter(
-        baseline_within.auroc,
-        ypos - 0.13,
-        color=COLORS["blue"],
-        s=23,
-        label="AUROC",
-        zorder=3,
-    )
-    ax_a.scatter(
-        baseline_within.f1,
-        ypos + 0.13,
-        color=COLORS["green"],
-        s=23,
-        marker="s",
-        label="F1",
-        zorder=3,
-    )
-    ax_a.axhline(3.5, color=COLORS["blue"], lw=0.6, alpha=0.45)
-    ax_a.axhline(human_n - 0.5, color=COLORS["gray"], lw=0.9, ls="--")
-    ax_a.set_yticks(ypos, labels)
-    italicize_genera(ax_a.get_yticklabels())
-    ax_a.invert_yaxis()
-    ax_a.set_xlim(0.75, 0.95)
-    ax_a.set_xlabel("Within-context performance")
-    ax_a.set_title(
-        "Substantial signal within each dataset", loc="left", fontweight="bold"
-    )
-    ax_a.legend(
-        frameon=False,
-        ncol=1,
-        loc="upper left",
-        bbox_to_anchor=(0.015, 0.985),
-        fontsize=6.3,
-        handletextpad=0.35,
-        labelspacing=0.35,
-    )
-    clean_axis(ax_a)
-
-    panel_label(ax_b, "B")
-    heatmap = baseline.loc[contexts, contexts]
-    heatmap_values = heatmap.to_numpy()
-    image_handle = ax_b.pcolormesh(
-        np.arange(len(contexts) + 1) - 0.5,
-        np.arange(len(contexts) + 1) - 0.5,
-        heatmap_values,
-        vmin=0.65,
-        vmax=0.94,
-        cmap="YlGnBu",
-        shading="flat",
-        rasterized=False,
-    )
-    ax_b.set_xlim(-0.5, len(contexts) - 0.5)
-    ax_b.set_ylim(len(contexts) - 0.5, -0.5)
-    ax_b.set_xticks(np.arange(len(contexts)), labels, rotation=47, ha="right")
-    ax_b.set_yticks(np.arange(len(contexts)), labels)
-    italicize_genera(ax_b.get_xticklabels() + ax_b.get_yticklabels())
-    ax_b.axhline(human_n - 0.5, color="white", lw=1.2)
-    ax_b.axvline(human_n - 0.5, color="white", lw=1.2)
-    ax_b.axhline(3.5, color="white", lw=0.55, alpha=0.8)
-    ax_b.axvline(3.5, color="white", lw=0.55, alpha=0.8)
-    for index in range(len(contexts)):
-        ax_b.add_patch(
-            plt.Rectangle(
-                (index - 0.47, index - 0.47),
-                0.94,
-                0.94,
-                fill=False,
-                edgecolor="white",
-                linewidth=1.0,
-                alpha=0.95,
+        values = rows.baseline_auroc.to_numpy()
+        groups.append(
+            dict(
+                lineage=lineage,
+                tick=tick,
+                values=values,
+                hollow=rows.combined_tissue.to_numpy(),
+                mean=float(np.mean(values)),
             )
         )
-    for row in range(len(contexts)):
-        for column in range(len(contexts)):
-            value = heatmap.iloc[row, column]
-            red, green, blue, _ = image_handle.cmap(image_handle.norm(value))
+    if [len(group["values"]) for group in groups] != [5, 20, 3, 6, 30]:
+        raise RuntimeError("Unexpected transfer-group sizes")
+
+    # Geometry in inches; the figure is drawn at print width so font sizes are printed sizes.
+    cell = 0.27
+    n = len(contexts)
+    mx, my = 1.16, 1.02  # lower-left corner of the matrix
+    top = my + 8 * cell
+    height = top + 0.66
+    figure = plt.figure(figsize=(width, height))
+
+    def axes_at(x, y, w, h):
+        return figure.add_axes([x / width, y / height, w / width, h / height])
+
+    def text(x, y, value, **kwargs):
+        kwargs.setdefault("color", ink)
+        return figure.text(x / width, y / height, value, **kwargs)
+
+    def heading(x, y, letter, title):
+        text(x, y, letter, fontsize=sizes["letter"], fontweight="bold", va="baseline")
+        text(x + 0.21, y, title, fontsize=sizes["title"], va="baseline")
+
+    def key_horizontal(x0, x1, y, lineage, label):
+        """Lineage key: a short coloured rule with its word centred above it."""
+        figure.add_artist(
+            plt.Line2D(
+                [x0 / width, x1 / width],
+                [y / height, y / height],
+                color=lineage_color[lineage],
+                lw=1.5,
+                solid_capstyle="butt",
+            )
+        )
+        text(
+            (x0 + x1) / 2,
+            y + 0.035,
+            label,
+            fontsize=sizes["key"],
+            color=_readable(lineage_color[lineage], "#FFFFFF"),
+            va="bottom",
+            ha="center",
+        )
+
+    def key_vertical(x, y0, y1, lineage, label):
+        figure.add_artist(
+            plt.Line2D(
+                [x / width, x / width],
+                [y0 / height, y1 / height],
+                color=lineage_color[lineage],
+                lw=1.5,
+                solid_capstyle="butt",
+            )
+        )
+        text(
+            x - 0.045,
+            (y0 + y1) / 2,
+            label,
+            fontsize=sizes["key"],
+            color=_readable(lineage_color[lineage], "#FFFFFF"),
+            rotation=90,
+            ha="center",
+            va="bottom",
+            rotation_mode="anchor",
+        )
+
+    # Panel A: training context (rows) x evaluation context (columns).
+    ax_a = axes_at(mx, my, n * cell, n * cell)
+    ax_a.pcolormesh(
+        np.arange(n + 1) - 0.5,
+        np.arange(n + 1) - 0.5,
+        heatmap_values,
+        cmap=cmap,
+        norm=norm,
+        shading="flat",
+        edgecolors="none",
+        rasterized=False,
+    )
+    ax_a.set_xlim(-0.5, n - 0.5)
+    ax_a.set_ylim(n - 0.5, -0.5)
+    for spine in ax_a.spines.values():
+        spine.set_visible(False)
+    ax_a.set_xticks(range(n), labels)
+    ax_a.set_yticks(range(n), labels)
+    ax_a.tick_params(length=2.5, width=0.6, colors=ink, labelsize=sizes["tick"], pad=2)
+    for label in ax_a.get_xticklabels():
+        label.set(rotation=45, ha="right", va="center", rotation_mode="anchor")
+    # White lines separate the human and nonhuman blocks, and Combined from the four tissues.
+    ax_a.axhline(human_n - 0.5, color="white", lw=1.4)
+    ax_a.axvline(human_n - 0.5, color="white", lw=1.4)
+    ax_a.axhline(human_n - 1.5, color="white", lw=0.6)
+    ax_a.axvline(human_n - 1.5, color="white", lw=0.6)
+    for index in range(n):  # outlined diagonal = matched contexts
+        ax_a.add_patch(
+            plt.Rectangle((index - 0.46, index - 0.46), 0.92, 0.92, fill=False, edgecolor="white", lw=1.0, zorder=3)
+        )
+    for row in range(n):
+        for column in range(n):
+            value = heatmap_values[row, column]
+            red, green, blue, _ = cmap(norm(value))
             luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-            ax_b.text(
+            ax_a.text(
                 column,
                 row,
                 f"{value:.2f}",
                 ha="center",
                 va="center",
-                fontsize=5.9,
-                color="white" if luminance < 0.48 else COLORS["ink"],
+                fontsize=sizes["cell"],
+                color="white" if luminance < 0.5 else ink,
+                zorder=4,
+                fontweight="bold" if row == column else "normal",
             )
-    ax_b.set_xlabel("Evaluation context")
-    ax_b.set_ylabel("")
-    ax_b.set_title(
-        "Transfer exposes lineage and context boundaries",
-        loc="left",
-        fontweight="bold",
-        pad=18,
-    )
-    ax_b.text(
-        0.0,
-        1.008,
-        "rows = training · columns = evaluation",
-        transform=ax_b.transAxes,
-        ha="left",
-        va="bottom",
-        fontsize=6.3,
-        color=COLORS["gray"],
-    )
-    colorbar = figure.colorbar(image_handle, ax=ax_b, fraction=0.04, pad=0.025)
+    ax_a.set_xlabel("Evaluation context", fontsize=sizes["label"], color=ink, labelpad=3)
+    colorbar_axis = axes_at(mx + 8 * cell + 0.11, my, 0.085, 8 * cell)
+    colorbar = figure.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=colorbar_axis, ticks=colorbar_ticks)
     colorbar.solids.set_rasterized(False)
-    colorbar.set_label("AUROC", fontsize=7)
-    colorbar.ax.tick_params(labelsize=6.5)
+    colorbar.solids.set_edgecolor("face")
+    colorbar.outline.set_linewidth(0.5)
+    colorbar.ax.tick_params(labelsize=sizes["cbar"], length=2.5, width=0.6, colors=ink)
+    colorbar.ax.set_yticklabels([f"{tick:.2f}" for tick in colorbar_ticks])
+    colorbar.ax.set_title("AUROC", fontsize=sizes["key"], color=ink, loc="left", pad=4)
+    matrix_top = my + n * cell
+    key_horizontal(mx + 0.03, mx + 5 * cell - 0.03, matrix_top + 0.07, "human", "Human")
+    key_horizontal(mx + 5 * cell + 0.03, mx + n * cell - 0.03, matrix_top + 0.07, "nonhuman", "Nonhuman")
+    key_vertical(0.14, matrix_top - 5 * cell + 0.03, matrix_top - 0.03, "human", "Human")
+    key_vertical(0.14, my + 0.03, my + 3 * cell - 0.03, "nonhuman", "Nonhuman")
+    heading(0.0, top + 0.47, "A", "Transfer exposes lineage and context boundaries")
+    text(0.21, top + 0.27, "rows = training · columns = evaluation", fontsize=sizes["sub"], color=muted, va="baseline")
 
-    panel_label(ax_c, "C")
-    groups = [
-        "Matched context",
-        "Across human endpoints",
-        "Across nonhuman datasets",
-        "Across human/nonhuman",
-    ]
-    group_labels = [
-        "Matched",
-        "Human\ntransfer",
-        "Nonhuman\ntransfer",
-        "Cross-\nlineage",
-    ]
-    rng = np.random.default_rng(2701)
-    for index, group in enumerate(groups):
-        values = transfer.loc[
-            transfer.transfer_group == group, "baseline_auroc"
-        ].to_numpy()
-        jitter = rng.uniform(-0.09, 0.09, size=len(values))
-        ax_c.scatter(
-            np.full(len(values), index) + jitter,
-            values,
-            s=15,
-            color=COLORS["blue"] if index < 3 else COLORS["amber"],
-            alpha=0.72,
+    # Panel B: every cell of A as a dot in its transfer group; bars are group means.
+    bx = mx + 8 * cell + 1.0
+    bw = width - bx - 0.03
+    by = 0.66
+    bh = top - by
+    ax_b = axes_at(bx, by, bw, bh)
+    ylim = (0.65, 0.95)
+    ky = bh / (ylim[1] - ylim[0])
+    # Each column is as wide as its swarm; spare width is spread evenly before every column and after the last.
+    columns = []
+    for group in groups:
+        offsets = _scope_swarm(group["values"] * ky, dot)
+        left = max(mean_half, -offsets.min() + dot / 2)
+        right = max(offsets.max() + dot / 2, mean_half)
+        columns.append(dict(offsets=offsets, left=left, right=right))
+    gaps = [0.05, 0.14, 0.05, 0.14]  # within a lineage pair, between groups
+    need = 0.06 + sum(column["left"] + column["right"] for column in columns) + sum(gaps) + 0.02
+    if need > bw:
+        raise RuntimeError(f"Panel B needs {need:.2f} in but has {bw:.2f} in")
+    spare = (bw - need) / 6
+    xpos, cursor = [], 0.06
+    for index, column in enumerate(columns):
+        cursor += spare + column["left"]
+        xpos.append(cursor)
+        cursor += column["right"] + (gaps[index] if index < 4 else 0)
+    ax_b.set_xlim(0, bw)
+    ax_b.set_ylim(*ylim)
+    ax_b.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        ax_b.spines[side].set_color(ink)
+        ax_b.spines[side].set_linewidth(0.7)
+    ax_b.tick_params(colors=ink, width=0.7, length=3)
+    ax_b.grid(axis="y", color=COLORS["grid"], lw=0.8)
+    ax_b.set_axisbelow(True)
+    ax_b.tick_params(axis="x", length=0, pad=3)
+    ax_b.tick_params(labelsize=sizes["tick"])
+    ax_b.set_yticks(auroc_ticks, [f"{tick:.2f}" for tick in auroc_ticks])
+    # Each lineage band (and its key rule) spans its two columns and their tick labels, never touching the other.
+    spans = {
+        "human": (xpos[0] - columns[0]["left"] - 0.05, xpos[1] + columns[1]["right"] + 0.05),
+        "nonhuman": (xpos[2] - columns[2]["left"] - 0.05, xpos[3] + columns[3]["right"] + 0.05),
+    }
+    renderer = figure.canvas.get_renderer()
+
+    def half_label(value):
+        item = ax_b.text(0, 0, value, fontsize=sizes["tick"])
+        half = item.get_window_extent(renderer).width / figure.dpi / 2
+        item.remove()
+        return half
+
+    for lineage, (i, j) in {"human": (0, 1), "nonhuman": (2, 3)}.items():
+        a = min(spans[lineage][0], xpos[i] - half_label(groups[i]["tick"]) - 0.04)
+        b = max(spans[lineage][1], xpos[j] + half_label(groups[j]["tick"]) + 0.04)
+        spans[lineage] = (a, b)
+    middle = (spans["human"][1] + spans["nonhuman"][0]) / 2
+    if spans["human"][1] > middle - 0.03:
+        spans["human"] = (spans["human"][0], middle - 0.03)
+        spans["nonhuman"] = (middle + 0.03, spans["nonhuman"][1])
+    for lineage, (a, b) in spans.items():
+        ax_b.axvspan(a, b, color=band_color[lineage], lw=0, zorder=0)
+    for x0, group, column in zip(xpos, groups, columns):
+        color, marker = lineage_color[group["lineage"]], lineage_marker[group["lineage"]]
+        offsets = column["offsets"]
+        area = (dot * 72) ** 2 * marker_area[marker]
+        solid, hollow = ~group["hollow"], group["hollow"]
+        ax_b.scatter(
+            x0 + offsets[solid],
+            group["values"][solid],
+            s=area,
+            marker=marker,
+            facecolor=color,
             edgecolor="white",
-            linewidth=0.25,
-            zorder=2,
-        )
-        ax_c.plot(
-            [index - 0.20, index + 0.20],
-            [np.mean(values), np.mean(values)],
-            color=COLORS["ink"],
-            lw=1.7,
+            linewidth=0.4,
             zorder=3,
         )
-    ax_c.legend(
+        if hollow.any():
+            ax_b.scatter(
+                x0 + offsets[hollow],
+                group["values"][hollow],
+                s=area * 0.85,
+                marker=marker,
+                facecolor="white",
+                edgecolor=color,
+                linewidth=0.9,
+                zorder=3,
+            )
+        ax_b.plot(
+            [x0 - mean_half, x0 + mean_half],
+            [group["mean"]] * 2,
+            color=ink,
+            lw=1.6,
+            solid_capstyle="butt",
+            zorder=4,
+            path_effects=halo,
+        )
+    ax_b.set_xticks(xpos, [group["tick"] for group in groups])
+    for label in ax_b.get_xticklabels():
+        label.set_va("top")
+    ax_b.set_ylabel("Transfer AUROC", fontsize=sizes["label"], color=ink, labelpad=4)
+    for lineage, (a, b) in spans.items():
+        key_horizontal(bx + a, bx + b, by + bh + 0.07, lineage, "Human" if lineage == "human" else "Nonhuman")
+    heading(bx - 0.52, top + 0.47, "B", "Generalization is structured, not universal")
+    figure.legend(
         handles=[
+            plt.Line2D([0], [0], color=ink, lw=1.6, label="group mean"),
             plt.Line2D(
                 [0],
                 [0],
                 marker="o",
-                color="none",
-                markerfacecolor=COLORS["blue"],
-                markeredgecolor="white",
-                markersize=4.5,
-                label="matched / within-group",
-            ),
-            plt.Line2D(
-                [0],
-                [0],
-                marker="o",
-                color="none",
-                markerfacecolor=COLORS["amber"],
-                markeredgecolor="white",
-                markersize=4.5,
-                label="human–nonhuman",
-            ),
-            plt.Line2D(
-                [0],
-                [0],
-                color=COLORS["ink"],
-                lw=1.7,
-                label="group mean",
+                ls="none",
+                markerfacecolor="white",
+                markeredgecolor=lineage_color["human"],
+                markeredgewidth=0.9,
+                markersize=4.0,
+                label="Combined ↔ tissue (shared data)",
             ),
         ],
+        loc="upper left",
+        bbox_to_anchor=((bx - 0.02) / width, 0.27 / height),
+        ncol=2,
         frameon=False,
-        ncol=1,
-        fontsize=5.55,
-        loc="lower left",
-        borderaxespad=0.4,
+        fontsize=sizes["legend"],
         handlelength=1.5,
-        labelspacing=0.22,
+        handletextpad=0.5,
+        columnspacing=1.4,
+        borderaxespad=0,
+        borderpad=0,
+        labelcolor=ink,
     )
-    ax_c.set_xticks(np.arange(len(groups)), group_labels)
-    ax_c.set_ylim(0.65, 0.95)
-    ax_c.set_ylabel("Transfer AUROC")
-    ax_c.set_title(
-        "Generalization is structured, not universal", loc="left", fontweight="bold"
-    )
-    clean_axis(ax_c, "y")
-
-    figure.subplots_adjust(left=0.12, right=0.98, top=0.82, bottom=0.09)
     save(figure, output, "figure2_sequence_scope")
 
 
