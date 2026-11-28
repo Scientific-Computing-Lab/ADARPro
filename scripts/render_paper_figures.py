@@ -71,6 +71,13 @@ COLORS = {
     "band_human": "#EAF1F7",
     "band_nonhuman": "#F4F4F4",
     "grid": "#E3E3E3",
+    # Figure 4: one colour per human endpoint and the development band.
+    "tissue_artery": "#D55E00",
+    "tissue_brain": "#7E57C2",
+    "tissue_liver": "#8C510A",
+    "tissue_muscle": "#009E73",
+    "tissue_combined": "#3B3E46",
+    "band_development": "#F4F4F4",
 }
 
 
@@ -1405,148 +1412,6 @@ def figure_scope(output: Path, source: Path) -> None:
     save(figure, output, "figure2_sequence_scope")
 
 
-def evidence_table() -> pd.DataFrame:
-    rows = [
-        (
-            "Learning & supervision",
-            "Substrate-aware learning",
-            "Pair-first expanded supervision",
-            "selected",
-            "More labels; correct pair weight",
-        ),
-        (
-            "Learning & supervision",
-            "Supervision",
-            "Continuous + ordinal auxiliary labels",
-            "limited",
-            "No clear ranking gain",
-        ),
-        (
-            "Learning & supervision",
-            "Cross-tissue",
-            "Shared four-tissue training",
-            "limited",
-            "Transfer below preset criteria",
-        ),
-        (
-            "Target representation",
-            "Target selectivity",
-            "Target/partner-aligned local view",
-            "selected",
-            "Passes shifted-window control",
-        ),
-        (
-            "Target representation",
-            "Target selectivity",
-            "Focal node / contact geometry*",
-            "limited",
-            "Target-position signal",
-        ),
-        (
-            "Target representation",
-            "Representation",
-            "Frozen RNA-language embeddings",
-            "not supported",
-            "F1 effect; no ranking gain",
-        ),
-        (
-            "Target representation",
-            "Representation",
-            "Substrate-wide all-A decoder",
-            "not supported",
-            "Stopped for futility",
-        ),
-        (
-            "Target representation",
-            "Capacity",
-            "Supplied Bio-aware variant",
-            "limited",
-            "Features/capacity confounded",
-        ),
-        (
-            "Target representation",
-            "Capacity",
-            "Graph Transformer / GATv2 expansion",
-            "not pursued",
-            "Not tested after local gains",
-        ),
-        (
-            "Substrate & cellular context",
-            "Substrate propensity",
-            "Pair geometry / editing burden",
-            "supported",
-            "Substrate propensity detectable",
-        ),
-        (
-            "Substrate & cellular context",
-            "Substrate propensity",
-            "Genomic spacing, second stage",
-            "selected",
-            "Beats shuffled spacing",
-        ),
-        (
-            "Substrate & cellular context",
-            "Substrate propensity",
-            "Cross-fitted burden gate",
-            "limited",
-            "Ranking gain; unstable F1",
-        ),
-        (
-            "Substrate & cellular context",
-            "Biological context",
-            "Bulk H3K36me3 overlap*",
-            "limited",
-            "Metric-specific screen effects",
-        ),
-        (
-            "Substrate & cellular context",
-            "Biological context",
-            "RBP binding*; abundance in matched sites",
-            "not supported",
-            "No consistent gain",
-        ),
-        (
-            "Substrate & cellular context",
-            "Biological context",
-            "Transcript / repeat annotations*",
-            "not supported",
-            "No stable screen gain",
-        ),
-        (
-            "Substrate & cellular context",
-            "Cellular state",
-            "Matched donor/cell multimodality",
-            "deferred",
-            "Matched data unavailable",
-        ),
-        (
-            "Substrate & cellular context",
-            "RNA state",
-            "Matched in vivo structure / isoforms",
-            "deferred",
-            "Matched data unavailable",
-        ),
-        (
-            "Integration",
-            "Integration",
-            "Whole-duplex + local logits",
-            "selected",
-            "Complementary predictions",
-        ),
-        (
-            "Integration",
-            "Integration",
-            "Unified end-to-end architecture",
-            "not supported",
-            "Below two-model combination",
-        ),
-    ]
-    return pd.DataFrame(
-        rows,
-        columns=["group", "scale", "hypothesis", "status", "interpretation"],
-    )
-
-
 def substrate_realization_tables(source: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     gap_rows = []
     model_rows = []
@@ -1615,299 +1480,301 @@ def substrate_realization_tables(source: Path) -> tuple[pd.DataFrame, pd.DataFra
     return gap, models
 
 
+def _spacing_stage_gain(source: Path) -> pd.DataFrame:
+    """AUROC gain of the selected predictor's spacing stage over its two matched controls, for every endpoint.
+
+    The same rows that render_paper_tables.py gap_controls() prints (table_s11_gap_controls.tex): candidate gap_stage
+    against the same second stage without spacing (no_gap_stage) and the same stage with shuffled spacing
+    (shuffled_gap_stage), on development out-of-fold predictions. Percentage points, as in that table: the bootstrap
+    median (estimate) and the 95% pair-clustered interval (ci_low, ci_high).
+    """
+    rows = []
+    for context in CONTEXTS:
+        path = f"experiments/runs/step11b/gap_controls/{context}/pair_bootstrap_ci.csv"
+        for comparator in ("no_gap_stage", "shuffled_gap_stage"):
+            row = read_ci(path, "auroc", candidate="gap_stage", reference=comparator)
+            rows.append(
+                {
+                    "context": context,
+                    "comparator": comparator,
+                    "metric": "auroc",
+                    "estimate": 100.0 * row["median"],
+                    "ci_low": 100.0 * row["lower"],
+                    "ci_high": 100.0 * row["upper"],
+                }
+            )
+    frame = pd.DataFrame(rows)
+    copy_source(frame, source, "figure2_spacing_stage_gain.csv")
+    return frame
+
+
+def _spacing_spread(values: list[float], min_gap: float, low: float, high: float) -> np.ndarray:
+    """Positions for labels at the ends of lines: same order as `values`, neighbours at least `min_gap` apart, kept
+    inside [low, high]."""
+    order = np.argsort(values)[::-1]  # top first
+    positions = np.array(values, float)[order]
+    for index in range(1, len(positions)):
+        positions[index] = min(positions[index], positions[index - 1] - min_gap)
+    positions += max(0.0, low - positions[-1])
+    for index in range(len(positions) - 2, -1, -1):
+        positions[index] = max(positions[index], positions[index + 1] + min_gap)
+    positions = np.minimum(positions, high)
+    placed = np.empty_like(positions)
+    placed[order] = positions
+    return placed
+
+
 def figure2(output: Path, source: Path) -> None:
-    frame = evidence_table()
-    copy_source(frame, source, "figure2_evidence_map.csv")
+    """Genomic spacing: the schematic (A, placeholder box), substrate-level editing burden by spacing (B), the gain from
+    geometry in pair-level burden models (C) and the spacing stage's site-ranking gain over matched controls (D)."""
     gap, engagement = substrate_realization_tables(source)
-    status_colors = {
-        "selected": COLORS["green"],
-        "supported": COLORS["teal"],
-        "limited": COLORS["amber"],
-        "not supported": COLORS["red"],
-        "deferred": COLORS["purple"],
-        "not pursued": COLORS["gray"],
-    }
-    status_markers = {
-        "selected": "o",
-        "supported": "D",
-        "limited": "^",
-        "not supported": "X",
-        "deferred": "s",
-        "not pursued": "P",
-    }
-    figure = plt.figure(figsize=(7.0, 7.15))
-    grid = figure.add_gridspec(
-        2, 2, height_ratios=[1.48, 0.78], hspace=0.36, wspace=0.36
-    )
-    ax_a = figure.add_subplot(grid[0, :])
-    ax_b = figure.add_subplot(grid[1, 0])
-    ax_c = figure.add_subplot(grid[1, 1])
+    gain = _spacing_stage_gain(source)
+    tissues = CONTEXTS[:4]
+    ordered = engagement.set_index("context").loc[tissues]
 
-    panel_label(ax_a, "A")
-    ax_a.set_axis_off()
-    ax_a.set_title(
-        "Evidence map: which information changes the recoverable signal?",
-        loc="left",
-        fontweight="bold",
-    )
-    ax_a.axvspan(0.00, 0.145, color="#F7F9FA", zorder=0)
-    ax_a.text(
-        0.072,
-        0.965,
-        "INFORMATION\nLEVELS",
-        ha="center",
-        va="top",
-        fontsize=6.35,
-        fontweight="bold",
-        color=COLORS["navy"],
-        linespacing=1.0,
-    )
-    headers = ["Tested formulation", "Outcome", "Interpretation"]
-    xpos = [0.170, 0.625, 0.785]
-    for index, (x, header) in enumerate(zip(xpos, headers)):
-        ax_a.text(
-            x,
-            0.94,
-            header,
-            fontsize=7.3,
-            fontweight="bold",
-            color=COLORS["navy"],
-            va="bottom",
-            ha="left",
-        )
-    group_colors = {
-        "Learning & supervision": COLORS["green"],
-        "Target representation": COLORS["blue"],
-        "Substrate & cellular context": COLORS["amber"],
-        "Integration": COLORS["purple"],
+    width = MAIN_FIGURE_PRINT_FRACTION["figure2_evidence_map"] * TEXTWIDTH_IN
+    ink, muted, grid = COLORS["text"], COLORS["text_muted"], COLORS["grid"]
+    tissue_color = {
+        "Artery": COLORS["tissue_artery"],
+        "Brain": COLORS["tissue_brain"],
+        "Liver": COLORS["tissue_liver"],
+        "MuscleSkeletal": COLORS["tissue_muscle"],
+        "Combined": COLORS["tissue_combined"],
     }
-    y = 0.895
-    row_number = 0
-    group_spans: dict[str, tuple[float, float, str]] = {}
-    for group, group_rows in frame.groupby("group", sort=False):
-        color = group_colors[group]
-        header_y = y
-        ax_a.add_patch(
-            plt.Rectangle(
-                (0.158, y - 0.014),
-                0.827,
-                0.029,
-                facecolor=color,
-                edgecolor="none",
-                alpha=0.065,
-                zorder=0,
-            )
-        )
-        ax_a.plot(
-            [0.158, 0.158],
-            [y - 0.014, y + 0.015],
-            color=color,
-            lw=1.8,
-            solid_capstyle="butt",
-        )
-        ax_a.plot(
-            [0.158, 0.985],
-            [y + 0.015, y + 0.015],
-            color=color,
-            lw=0.55,
-            alpha=0.7,
-            solid_capstyle="butt",
-        )
-        ax_a.text(
-            0.170,
-            y,
-            group.upper(),
-            fontsize=6.25,
-            fontweight="bold",
-            color=color,
-            va="center",
-        )
-        y -= 0.036
-        for _, row in group_rows.iterrows():
-            if row_number % 2 == 0:
-                ax_a.add_patch(
-                    plt.Rectangle(
-                        (0.158, y - 0.016), 0.827, 0.033, color="#F6F8F9", lw=0
-                    )
-                )
-            ax_a.text(xpos[0], y, row["hypothesis"], fontsize=6.55, va="center")
-            marker_size = {
-                "selected": 25,
-                "supported": 25,
-                "limited": 29,
-                "not supported": 30,
-                "deferred": 25,
-                "not pursued": 28,
-            }[row["status"]]
-            ax_a.scatter(
-                [0.605],
-                [y],
-                s=marker_size,
-                marker=status_markers[row["status"]],
-                color=status_colors[row["status"]],
-                edgecolor="white",
-                linewidth=0.4,
-                zorder=3,
-            )
-            display_status = row["status"].capitalize()
-            ax_a.text(
-                xpos[1],
-                y,
-                display_status,
-                fontsize=6.0,
-                va="center",
-                color=status_colors[row["status"]],
-            )
-            ax_a.text(xpos[2], y, row["interpretation"], fontsize=6.25, va="center")
-            y -= 0.0365
-            row_number += 1
-        group_spans[group] = (header_y, y + 0.017, color)
+    key_ink = "#3B3E46"  # neutral dark grey for D's comparator key (no endpoint)
+    placeholder_edge = "#9AA0A6"  # dashed outline of A until its schematic is drawn
+    sizes = dict(letter=11, title=8.8, label=7.2, tick=6.7, note=6.4, placeholder=6.6)
+    comparator_id = {"no_gap_stage": "nospacing", "shuffled_gap_stage": "shuffled"}  # SVG ids of D's marks
+    tick_names = {context: CONTEXT_LABELS[context].replace("Skeletal muscle", "Skeletal\nmuscle") for context in CONTEXTS}
 
-    level_labels = {
-        "Learning & supervision": "LEARNING",
-        "Target representation": "TARGET-LOCAL",
-        "Substrate & cellular context": "SUBSTRATE /\nCONTEXT",
-        "Integration": "INTEGRATION",
-    }
-    for group, (header_y, lower_y, color) in group_spans.items():
-        center_y = (header_y + lower_y) / 2
-        ax_a.add_patch(
-            plt.Rectangle(
-                (0.010, lower_y + 0.003),
-                0.125,
-                header_y - lower_y - 0.006,
-                facecolor=color,
-                edgecolor="none",
-                alpha=0.055,
-                zorder=0,
-            )
+    # Layout in inches: A | B on top, C | D below.
+    column = (width - 0.10) / 2
+    top_h = 2.70
+    title_h, axes_h, below_h = 0.42, 1.18, 0.50
+    height = 0.02 + top_h + 0.20 + title_h + axes_h + below_h + 0.02
+    figure = plt.figure(figsize=(width, height))
+    canvas = figure.add_axes((0, 0, 1, 1), zorder=-1)
+    canvas.set(xlim=(0, width), ylim=(0, height))
+    canvas.set_axis_off()
+
+    def letter(x: float, y_top: float, value: str) -> None:
+        canvas.text(x, y_top, value, fontsize=sizes["letter"], fontweight="bold", ha="left", va="top", color=ink)
+
+    def heading(x: float, y_top: float, value: str, title: str) -> None:
+        letter(x, y_top, value)
+        canvas.text(
+            x + 0.24, y_top - 0.02, title, fontsize=sizes["title"], ha="left", va="top", color=ink, linespacing=1.15
         )
-        ax_a.plot(
-            [0.135, 0.158],
-            [header_y, header_y],
-            color=color,
-            lw=1.0,
-            solid_capstyle="butt",
-            zorder=2,
-        )
-        level_assets = {
-            "Learning & supervision": "pair_weighting_editorial",
-            "Target representation": "target_local_editorial",
-            "Substrate & cellular context": "substrate_context_editorial",
-        }
-        asset_height = {
-            "Learning & supervision": 0.090,
-            "Target representation": 0.105,
-            "Substrate & cellular context": 0.130,
-            "Integration": 0.080,
-        }[group]
-        if group == "Integration":
-            ax_a.text(
-                0.072,
-                center_y + 0.011,
-                "σ(w1z1+w2z2+w3s+b)",  # the selected second stage (Fig. 5E), not the equal average
-                ha="center",
-                va="center",
-                fontsize=6.3,
-                color=COLORS["purple"],
-            )
+
+    def data_axes(x: float, y: float, w: float, h: float, grid_axis: str) -> plt.Axes:
+        axis = figure.add_axes((x / width, y / height, w / width, h / height))
+        axis.spines[["top", "right"]].set_visible(False)
+        for side in ("left", "bottom"):
+            axis.spines[side].set_color(ink)
+            axis.spines[side].set_linewidth(0.7)
+        axis.tick_params(colors=ink, width=0.7, length=3)
+        axis.grid(axis=grid_axis, color=grid, lw=0.8)
+        axis.set_axisbelow(True)
+        axis.tick_params(labelsize=sizes["tick"], length=2.5, pad=2)
+        return axis
+
+    def gain_marker(axis: plt.Axes, x: float, y: float, comparator: str, color: str, gid: str) -> None:
+        """Filled: gain over the same stage without spacing. Open: gain over the same stage with shuffled spacing."""
+        if comparator == "no_gap_stage":
+            axis.plot(x, y, marker="o", ms=4.4, color=color, mec="white", mew=0.5, zorder=4, gid=gid)
         else:
-            add_asset(
-                ax_a,
-                level_assets[group],
-                (0.016, center_y - asset_height / 2 + 0.016, 0.115, asset_height),
-                zorder=2,
-            )
-        label_y = lower_y + (0.008 if group == "Integration" else 0.014)
-        ax_a.text(
-            0.072,
-            label_y,
-            level_labels[group],
-            ha="center",
-            va="bottom",
-            fontsize=5.05 if group == "Integration" else 5.15,
-            fontweight="bold",
-            color=color,
-            linespacing=0.95,
-        )
-    ax_a.text(
-        0.99,
-        0.018,
-        "*Pooled-score exploratory screens. Comparators and intervals: Table S2.",
-        ha="right",
-        va="bottom",
-        fontsize=6.2,
-        color=COLORS["gray"],
-    )
-    ax_a.set_xlim(0, 1)
-    ax_a.set_ylim(0, 1)
+            axis.plot(x, y, marker="o", ms=4.0, mfc="white", mec=color, mew=1.1, zorder=4, gid=gid)
 
-    panel_label(ax_b, "B")
-    for context, color in zip(
-        CONTEXTS[:4],
-        [COLORS["blue"], COLORS["purple"], COLORS["teal"], COLORS["amber"]],
-    ):
-        subset = gap[gap.context == context]
-        rho = subset.spearman.iloc[0]
+    # A: placeholder box for the genomic spacing schematic.
+    y0 = height - 0.02
+    letter(0.02, y0, "A")
+    x_a, w_a, top_a, bottom_a = 0.02, column - 0.02, y0 - 0.30, y0 - top_h + 0.02
+    canvas.add_patch(
+        FancyBboxPatch(
+            (x_a, bottom_a),
+            w_a,
+            top_a - bottom_a,
+            boxstyle="round,pad=0,rounding_size=0.06",
+            facecolor="none",
+            edgecolor=placeholder_edge,
+            lw=0.8,
+            ls=(0, (4, 3)),
+            zorder=1,
+        )
+    )
+    canvas.text(
+        x_a + w_a / 2,
+        (top_a + bottom_a) / 2,
+        "genomic spacing schematic (to come)",
+        ha="center",
+        va="center",
+        fontsize=sizes["placeholder"],
+        color=muted,
+        style="italic",
+    )
+
+    # B: mean edited-site fraction by spacing octile, one line per tissue, labelled at its end.
+    x_right = 0.04 + column + 0.08
+    heading(x_right, y0, "B", "Genomic spacing tracks\nsubstrate-level editing burden")
+    b_x, b_y, b_h = x_right + 0.45, y0 - top_h + 0.50, top_h - 0.44 - 0.50
+    b_w = width - b_x - 1.26  # the right margin holds the line labels
+    ax_b = data_axes(b_x, b_y, b_w, b_h, "y")
+    ends = []
+    for context in tissues:
+        subset = gap[gap.context == context].sort_values("gap_log10")
+        color = tissue_color[context]
         ax_b.plot(
             subset.gap_log10,
             subset.edited_fraction,
-            marker="o",
-            ms=3.2,
-            lw=1.1,
             color=color,
-            label=f"{CONTEXT_LABELS[context]}  ρ={rho:.2f}".replace("-", "−"),
+            lw=1.2,
+            marker="o",
+            ms=3.0,
+            mec="white",
+            mew=0.4,
+            zorder=3,
+            gid=f"B|{context}",
         )
-    ax_b.set_xlabel("Mean log10(inter-arm gap + 1) within octile")
-    ax_b.set_ylabel("Mean edited-site fraction")
-    ax_b.set_title(
-        "Geometry tracks\nsubstrate-level editing burden",
-        loc="left",
-        fontweight="bold",
-        fontsize=8.3,
-    )
-    ax_b.legend(frameon=False, fontsize=6.1)
-    clean_axis(ax_b, "both")
-
-    panel_label(ax_c, "C")
-    ordered = engagement.set_index("context").loc[CONTEXTS[:4]]
-    y = np.arange(4)
-    ax_c.errorbar(
-        ordered.delta_r2_median,
-        y,
-        xerr=np.vstack(
-            [
-                ordered.delta_r2_median - ordered.delta_r2_lower,
-                ordered.delta_r2_upper - ordered.delta_r2_median,
-            ]
-        ),
-        fmt="o",
-        ms=4.5,
-        capsize=2,
-        color=COLORS["teal"],
-    )
-    for index, (_, row) in enumerate(ordered.iterrows()):
-        ax_c.text(
-            row.delta_r2_upper + 0.008,
-            index,
-            f"R²={row.geometry_plus_graph_r2:.2f}",
+        ends.append((context, subset.gap_log10.iloc[-1], subset.edited_fraction.iloc[-1], subset.spearman.iloc[0]))
+    x_low, x_high, y_high = 1.45, 3.52, 0.42
+    ax_b.set_xlim(x_low, x_high)
+    ax_b.set_ylim(0, y_high)
+    ax_b.set_xticks([1.5, 2.0, 2.5, 3.0, 3.5])
+    ax_b.set_yticks([0.0, 0.1, 0.2, 0.3, 0.4])
+    ax_b.set_xlabel("Mean log10(genomic spacing + 1) within octile", fontsize=sizes["label"], color=ink, labelpad=3)
+    ax_b.set_ylabel("Mean edited-site fraction", fontsize=sizes["label"], color=ink, labelpad=3)
+    unit_y = y_high / b_h  # data units per inch
+    unit_x = (x_high - x_low) / b_w
+    line_h = sizes["note"] * 1.2 / 72 * unit_y
+    label_y = _spacing_spread([end[2] for end in ends], line_h + 0.006, 0.02, 0.40)
+    x_label = x_high + 0.16 * unit_x
+    for (context, x_end, y_end, rho), y_text in zip(ends, label_y):
+        color = tissue_color[context]
+        rho_text = f"ρ = {rho:.2f}".replace("-", "−")
+        ax_b.plot(
+            [x_end + 0.05 * unit_x, x_label - 0.03 * unit_x],
+            [y_end, y_text],
+            color=color,
+            lw=0.6,
+            clip_on=False,
+            zorder=2,
+        )
+        ax_b.text(
+            x_label,
+            y_text,
+            f"{CONTEXT_LABELS[context]}  {rho_text}",
+            ha="left",
             va="center",
-            fontsize=6.4,
-            color=COLORS["gray"],
+            fontsize=sizes["note"],
+            color=_readable(color, "#FFFFFF"),
+            linespacing=1.1,
+            clip_on=False,
         )
-    ax_c.axvline(0, color=COLORS["ink"], lw=0.7)
-    ax_c.set_yticks(y, [CONTEXT_LABELS[x] for x in CONTEXTS[:4]])
-    ax_c.invert_yaxis()
-    ax_c.set_xlabel("Geometry + graph − graph-only ΔR²\n(95% pair-clustered interval)")
-    ax_c.set_title(
-        "Geometry improves\npair-level burden models",
-        loc="left",
-        fontweight="bold",
-        fontsize=8.3,
+
+    # C: geometry + graph minus graph-only R^2 with 95% intervals, R^2 of the combined model beside each.
+    y_row = y0 - top_h - 0.20
+    y_axes = y_row - title_h - axes_h
+    heading(0.02, y_row, "C", "Geometry improves\npair-level burden models")
+    ax_c = data_axes(0.52, y_axes, column - 0.50, axes_h, "x")
+    for index, context in enumerate(tissues):
+        row = ordered.loc[context]
+        color = tissue_color[context]
+        ax_c.plot(
+            [row.delta_r2_lower, row.delta_r2_upper],
+            [index, index],
+            color=color,
+            lw=1.4,
+            solid_capstyle="butt",
+            zorder=3,
+            gid=f"C|{context}|ci",
+        )
+        ax_c.plot(
+            row.delta_r2_median,
+            index,
+            marker="o",
+            ms=4.6,
+            color=color,
+            mec="white",
+            mew=0.5,
+            zorder=4,
+            gid=f"C|{context}|median",
+        )
+        ax_c.text(
+            row.delta_r2_upper + 0.012,
+            index,
+            f"R² = {row.geometry_plus_graph_r2:.2f}",
+            va="center",
+            ha="left",
+            fontsize=sizes["note"],
+            color=ink,
+        )
+    ax_c.axvline(0, color=ink, lw=0.7, zorder=2)
+    ax_c.spines["left"].set_visible(False)
+    ax_c.set_yticks(range(4), [tick_names[context] for context in tissues])
+    ax_c.tick_params(axis="y", length=0)
+    ax_c.set_ylim(3.55, -0.55)
+    ax_c.set_xlim(-0.015, 0.39)
+    ax_c.set_xticks([0.0, 0.1, 0.2, 0.3])
+    ax_c.set_xticklabels(["0.0", "0.1", "0.2", "0.3"])
+    ax_c.set_xlabel(
+        "Geometry + graph − graph-only ΔR²\n(95% pair-clustered interval)",
+        fontsize=sizes["label"],
+        color=ink,
+        labelpad=3,
+        linespacing=1.15,
     )
-    ax_c.set_xlim(-0.01, 0.34)
-    clean_axis(ax_c)
-    figure.subplots_adjust(left=0.09, right=0.99, top=0.97, bottom=0.08)
+    for label in ax_c.get_yticklabels():
+        label.set_linespacing(1.0)
+
+    # D: AUROC gain of the spacing stage over its two controls, 95% intervals, on a development band.
+    heading(x_right, y_row, "D", "Spacing improves\nsite ranking")
+    ax_d = data_axes(x_right + 0.58, y_axes, width - (x_right + 0.58) - 0.04, axes_h, "x")
+    offset = {"no_gap_stage": -0.17, "shuffled_gap_stage": 0.17}
+    for index, context in enumerate(CONTEXTS):
+        color = tissue_color[context]
+        for comparator in ("no_gap_stage", "shuffled_gap_stage"):
+            row = gain[(gain.context == context) & (gain.comparator == comparator)].iloc[0]
+            y = index + offset[comparator]
+            mark = f"D|{context}|{comparator_id[comparator]}"
+            ax_d.plot(
+                [row["ci_low"], row["ci_high"]],
+                [y, y],
+                color=color,
+                lw=1.2,
+                solid_capstyle="butt",
+                zorder=3,
+                gid=f"{mark}|ci",
+            )
+            gain_marker(ax_d, row["estimate"], y, comparator, color, f"{mark}|median")
+    ax_d.axvline(0, color=ink, lw=0.7, zorder=2)
+    ax_d.spines["left"].set_visible(False)
+    ax_d.set_yticks(range(5), [tick_names[context] for context in CONTEXTS])
+    for label in ax_d.get_yticklabels():
+        label.set_linespacing(1.0)
+    ax_d.tick_params(axis="y", length=0)
+    ax_d.set_ylim(4.55, -1.25)  # room above the first row for the status note
+    ax_d.set_xlim(-0.05, 1.35)
+    ax_d.set_xticks([0.0, 0.5, 1.0])
+    ax_d.set_xticklabels(["0.0", "0.5", "1.0"])
+    ax_d.set_xlabel(
+        "AUROC gain, percentage points\n(95% pair-clustered interval)",
+        fontsize=sizes["label"],
+        color=ink,
+        labelpad=3,
+        linespacing=1.15,
+    )
+    ax_d.set_facecolor(COLORS["band_development"])
+    ax_d.text(
+        0.5, 0.985, "development", transform=ax_d.transAxes, ha="center", va="top", fontsize=sizes["note"], color=muted
+    )
+    key_x, key_y = x_right + 1.62, y_row - 0.08
+    key_step = sizes["note"] * 1.35 / 72
+    for k, (comparator, words) in enumerate(
+        [("no_gap_stage", "vs. same stage without spacing"), ("shuffled_gap_stage", "vs. same stage, shuffled spacing")]
+    ):
+        y = key_y - k * key_step
+        gain_marker(canvas, key_x + 0.04, y, comparator, key_ink, f"key|{comparator_id[comparator]}")
+        canvas.text(key_x + 0.11, y, words, ha="left", va="center", fontsize=sizes["note"], color=ink)
     save(figure, output, "figure2_evidence_map")
 
 
