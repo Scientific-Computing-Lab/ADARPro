@@ -17,10 +17,12 @@ import matplotlib.text as mtext
 import numpy as np
 import pandas as pd
 from matplotlib.colors import Normalize
-from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Polygon
 import paper_sources as sources
 from paper_licensed_art import embed_licensed_art
+from paper_vector_diagrams import context as draw_context_art
 from paper_vector_diagrams import draw_motif
+from paper_vector_diagrams import duplex as draw_duplex_art
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXTS = ["Artery", "Brain", "Liver", "MuscleSkeletal", "Combined"]
@@ -47,6 +49,19 @@ COLORS = {
     "pale_amber": "#FFF4D9",
     "pale_red": "#FAE9E8",
     "ink": "#172126",
+    # Figure 1: one colour per searched scale (biology in blues, analytical axes in berry reds), kept clear of the
+    # outcome colours green / amber / red / gray.
+    "scale_substrate": "#1F3F8F",
+    "scale_context": "#2A7FD4",
+    "scale_target": "#4CB8E4",
+    "scale_dependence": "#8A2D7F",
+    "scale_modeling": "#E0609C",
+    "text": "#222222",
+    "text_muted": "#666666",
+    "step": "#F1F2F3",
+    "flow_arrow": "#D5D9DD",
+    "rule": "#8A8A8A",
+    "edge_light": "#C9CFD4",
 }
 
 
@@ -346,8 +361,128 @@ def benchmark_split_table(source: Path) -> pd.DataFrame:
     return result
 
 
+# Figure 1 (search space). Panel A: the five questions the search asks, as cards. Panel B: the test protocol every
+# idea went through, the tested ideas per scale with their outcome, and the verdict. Scale colours are chosen to stay
+# clear of the outcome colours (green / amber / red / gray), which keep their meaning across the paper.
+SEARCH_SCALES = ["substrate", "context", "target", "dependence", "modeling"]
+SEARCH_OUTCOME_COLORS = {
+    "positive": COLORS["green"],
+    "limited": COLORS["amber"],
+    "unsupported": COLORS["red"],
+    "deferred": COLORS["gray"],
+}
+SEARCH_CARDS = {  # card title (two lines), question
+    "substrate": ("INTRINSIC\nSUBSTRATE", "Can this transcript form\na suitable duplex?"),
+    "context": ("CONTEXT /\nREALIZATION", "Does that substrate exist\nin the relevant state?"),
+    "target": ("TARGET-LOCAL\nSELECTION", "Which adenosine is selected\nwithin the duplex?"),
+    "dependence": ("STATISTICAL\nDEPENDENCE", "Sites in one duplex\nare not independent"),
+    "modeling": ("MODELING\nSEARCH", "Does a bigger or richer\nmodel help?"),
+}
+SEARCH_TESTS = [
+    "Sequence–structure\nreference",
+    "Pair-disjoint\ndevelopment",
+    "Same-fold +\nmatched controls",
+    "Effect +\nuncertainty",
+]
+SEARCH_LANES = {  # tested ideas per scale, ordered by outcome; * = exploratory screen
+    "substrate": [
+        ("positive", "Sequence +\npredicted fold"),
+        ("positive", "Geometry →\nburden, site rank"),
+        ("limited", "Burden gate"),
+    ],
+    "context": [
+        ("positive", "Same-site\ntissue variation"),
+        ("limited", "Bulk\nH3K36me3*"),
+        ("unsupported", "RBP × bulk\nabundance*"),
+        ("unsupported", "Broad repeat /\ntranscript panel*"),
+        ("deferred", "Matched donor / cell\nin vivo state"),
+    ],
+    "target": [
+        ("positive", "Aligned local\nrepresentation"),
+        ("limited", "Contact\ngeometry*"),
+        ("limited", "Focal node"),
+    ],
+    "dependence": [
+        ("positive", "Additional valid\nhigh / low labels"),
+        ("positive", "Pair-first\nweighting"),
+    ],
+    "modeling": [
+        ("positive", "Two-view\nintegration"),
+        ("limited", "Graded objectives +\nshared tissues"),
+        ("unsupported", "Foundation\nrepresentations"),
+        ("unsupported", "All-A + joint\nintegration"),
+    ],
+}
+SEARCH_VERDICTS = [  # title, colour key, lines
+    (
+        "RECOVERABLE",
+        "positive",
+        [
+            "Whole-duplex sequence–structure",
+            "Pair geometry and spacing",
+            "Aligned target-local information",
+            "Pair-aware statistical weighting",
+        ],
+    ),
+    (
+        "PARTIALLY RESOLVED",
+        "limited",
+        [
+            "Tissue-associated variation is visible",
+            "Bulk-context screens lack consistent gains",
+            "Tested model extensions yield limited returns",
+        ],
+    ),
+    (
+        "MEASURE NEXT",
+        "deferred",
+        [
+            "Editing paired to donor and cell state",
+            "Transcript processing and regulator occupancy",
+            "ADAR state and in vivo RNA conformation",
+        ],
+    ),
+]
+SEARCH_LEGEND = [
+    ("positive", "supported / selected"),
+    ("limited", "limited"),
+    ("unsupported", "unsupported formulation"),
+    ("deferred", "matched data unavailable"),
+]
+
+
+def _mix_white(color: str, amount: float) -> str:
+    """The colour laid at `amount` opacity over white, as a solid hex."""
+    return "#" + "".join(
+        f"{round(255 - amount * (255 - int(color[k:k + 2], 16))):02X}" for k in (1, 3, 5)
+    )
+
+
+def _darken(color: str, fraction: float) -> str:
+    return "#" + "".join(f"{round(int(color[k:k + 2], 16) * (1 - fraction)):02X}" for k in (1, 3, 5))
+
+
+def _contrast(fg: str, bg: str) -> float:
+    def luminance(value: str) -> float:
+        channels = [int(value[k:k + 2], 16) / 255 for k in (1, 3, 5)]
+        channels = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+    high, low = sorted([luminance(fg), luminance(bg)], reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def _readable(color: str, background: str, target: float = 4.5) -> str:
+    """The same hue, darkened in small steps until text in it reaches `target` contrast on `background`."""
+    for step in range(61):
+        shade = _darken(color, step / 100)
+        if _contrast(shade, background) >= target:
+            return shade
+    return _darken(color, 0.6)
+
+
 def figure_search_space(output: Path, source: Path) -> None:
-    """Render the anchor map of the accessible biological search space."""
+    """Render the searched information scales (A) and the tested ideas with their outcomes and verdicts (B)."""
     coverage = pd.read_csv(source / "search_space_coverage.csv")
     required_scales = {
         "Intrinsic substrate",
@@ -360,466 +495,242 @@ def figure_search_space(output: Path, source: Path) -> None:
     if not required_scales.issubset(set(coverage["scale"])):
         raise RuntimeError("Search-space coverage table is missing a required scale")
 
-    figure = plt.figure(figsize=(7.15, 7.45))
-    grid = figure.add_gridspec(3, 1, height_ratios=[1.42, 1.46, 1.08], hspace=0.16)
-    ax_a = figure.add_subplot(grid[0, 0])
-    ax_b = figure.add_subplot(grid[1, 0])
-    ax_c = figure.add_subplot(grid[2, 0])
-    for axis in (ax_a, ax_b, ax_c):
-        axis.set_axis_off()
-        axis.set_xlim(0, 1)
-        axis.set_ylim(0, 1)
+    width = TEXTWIDTH_IN
+    ink, muted = COLORS["text"], COLORS["text_muted"]
+    scale_color = {key: COLORS[f"scale_{key}"] for key in SEARCH_SCALES}
+    card_fill = {key: _mix_white(color, 0.13) for key, color in scale_color.items()}
+    title_color = {key: _readable(scale_color[key], card_fill[key]) for key in SEARCH_SCALES}
 
-    panel_label(ax_a, "A")
-    ax_a.set_title(
-        "The selection problem defines biological and analytical axes",
-        loc="left",
-        fontweight="bold",
+    # Geometry in inches; the figure is drawn at print width so font sizes are printed sizes.
+    margin, card_gap, group_gap = 0.04, 0.07, 0.17
+    card_w = (width - 2 * margin - 3 * card_gap - group_gap) / 5
+    a_head, art_h, b_head = 0.52, 0.66, 0.58
+    col_x, col_w, arrow_w = 0.04, 1.06, 0.20
+    lane_x = col_x + col_w + 0.04 + arrow_w + 0.04
+    end_x = 5.40
+    lane_w = end_x - 0.04 - arrow_w - 0.04 - lane_x
+    end_w = width - 0.04 - end_x
+    lane_title_w, per_row, row_h = 0.86, 3, 0.29
+    chip_size, test_size, verdict_size, lane_title_size = 6.2, 6.9, 6.1, 6.4
+    box_gap, panel_gap = 0.13, 0.14
+    group_label_size, card_title_size, question_size = 8.2, 7.1, 6.6
+
+    def line_height(size: float, lines: int, spacing: float) -> float:
+        return lines * size * spacing / 72
+
+    def card_x(index: int) -> float:
+        return margin + index * (card_w + card_gap) + (group_gap - card_gap if index >= 3 else 0)
+
+    card_h = (
+        0.10
+        + line_height(card_title_size, 2, 1.2)
+        + 0.05
+        + line_height(question_size, 2, 1.22)
+        + 0.06
+        + art_h
+        + 0.11
     )
-    lanes = [
-        (
-            0.015,
-            0.315,
-            COLORS["blue"],
-            "INTRINSIC SUBSTRATE",
-            "Can this transcript form a suitable duplex?",
-            "sequence · predicted fold\ngenomic organization · burden",
-            "rna_substrate_editorial",
-        ),
-        (
-            0.345,
-            0.315,
-            COLORS["amber"],
-            "CONTEXT / REALIZATION",
-            "Does that substrate exist in the relevant state?",
-            "tissue variation · RBP / abundance\ntranscript / repeat · chromatin",
-            "search_context_scale",
-        ),
-        (
-            0.675,
-            0.310,
-            COLORS["green"],
-            "TARGET-LOCAL SELECTION",
-            "Which adenosine is selected within the duplex?",
-            "target geometry · focal state\naligned local neighborhood",
-            "target_local_editorial",
-        ),
+    a_height = a_head + card_h + 0.04
+
+    # Panel B layout needs wrapped text heights before the figure exists.
+    probe = plt.figure(figsize=(width, 2))
+    renderer = probe.canvas.get_renderer()
+
+    def text_width(value: str, size: float) -> float:
+        item = probe.text(0, 0, value, fontsize=size)
+        result = item.get_window_extent(renderer).width / probe.dpi
+        item.remove()
+        return result
+
+    def wrap(value: str, size: float, max_width: float) -> list[str]:
+        lines, current = [], ""
+        for word in value.split():
+            trial = f"{current} {word}".strip()
+            if current and text_width(trial, size) > max_width:
+                lines.append(current)
+                current = word
+            else:
+                current = trial
+        return lines + [current]
+
+    lane_h = {key: (len(SEARCH_LANES[key]) + per_row - 1) // per_row * row_h + 0.08 for key in SEARCH_SCALES}
+    verdict_lines = [[wrap(line, verdict_size, end_w - 0.18) for line in lines] for _, _, lines in SEARCH_VERDICTS]
+    verdict_h = [
+        0.30 + sum(len(item) for item in wrapped) * 0.112 + 0.035 * (len(wrapped) - 1) + 0.06
+        for wrapped in verdict_lines
     ]
-    for x, width, color, title, question, detail, asset in lanes:
-        ax_a.axvspan(x, x + width, ymin=0.28, ymax=0.92, color=color, alpha=0.065)
-        ax_a.plot(
-            [x + 0.012, x + width - 0.012],
-            [0.88, 0.88],
-            color=color,
-            lw=2.2,
-            solid_capstyle="round",
-        )
-        ax_a.text(
-            x + 0.015,
-            0.825,
-            title,
-            ha="left",
-            va="top",
-            fontsize=7.1,
-            fontweight="bold",
-            color=color,
-        )
-        ax_a.text(
-            x + 0.015,
-            0.750,
-            question,
-            ha="left",
-            va="top",
-            fontsize=6.5,
-            color=COLORS["ink"],
-        )
-        add_asset(
-            ax_a,
-            asset,
-            (x + 0.027, 0.382, width - 0.054, 0.335),
-            alpha=0.97,
-            zorder=2,
-            trim=True,
-        )
-        ax_a.text(
-            x + 0.015,
-            0.370,
-            detail,
-            ha="left",
-            va="top",
-            fontsize=5.95,
-            linespacing=1.35,
-            color=COLORS["gray"],
-        )
+    body = max(sum(lane_h.values()) + 0.06 * 4, sum(verdict_h) + 2 * box_gap)
+    lane_gap = (body - sum(lane_h.values())) / 4
+    legend_widths = [text_width(label, 6.2) for _, label in SEARCH_LEGEND]
+    plt.close(probe)
+    b_height = b_head + body + 0.30
+    height = a_height + panel_gap + b_height
 
-    ax_a.plot([0.015, 0.985], [0.205, 0.205], color=COLORS["purple"], lw=1.35)
-    ax_a.text(
-        0.018,
-        0.152,
-        "STATISTICAL DEPENDENCE",
-        ha="left",
-        va="center",
-        fontsize=6.8,
-        fontweight="bold",
-        color=COLORS["purple"],
-    )
-    ax_a.text(
-        0.220,
-        0.152,
-        "Sites within one duplex are dependent; label recovery and pair-first weighting were separated.",
-        ha="left",
-        va="center",
-        fontsize=6.15,
-        color=COLORS["ink"],
-    )
-    ax_a.plot([0.015, 0.985], [0.085, 0.085], color=COLORS["navy"], lw=1.35)
-    ax_a.text(
-        0.018,
-        0.032,
-        "MODELING SEARCH",
-        ha="left",
-        va="center",
-        fontsize=6.8,
-        fontweight="bold",
-        color=COLORS["navy"],
-    )
-    ax_a.text(
-        0.220,
-        0.032,
-        "more supervision · cross-context sharing / multitask learning · richer representations · capacity / integration",
-        ha="left",
-        va="center",
-        fontsize=6.05,
-        color=COLORS["ink"],
-    )
+    figure = plt.figure(figsize=(width, height))
+    ax = figure.add_axes((0, 0, 1, 1))
+    ax.set(xlim=(0, width), ylim=(0, height))
+    ax.set_axis_off()
 
-    panel_label(ax_b, "B")
-    ax_b.set_title(
-        "Controlled comparisons organize the retained evidence",
-        loc="left",
-        fontweight="bold",
-    )
-    protocol = [
-        (0.045, "SEQUENCE–STRUCTURE\nREFERENCE", COLORS["navy"]),
-        (0.325, "PAIR-DISJOINT\nDEVELOPMENT", COLORS["blue"]),
-        (0.605, "SAME-FOLD +\nMATCHED CONTROLS", COLORS["teal"]),
-        (0.885, "EFFECT + UNCERTAINTY\nEVIDENCE STATUS", COLORS["purple"]),
-    ]
-    ax_b.plot([0.055, 0.895], [0.850, 0.850], color="#BCC8CD", lw=1.0, zorder=1)
-    for x, text_value, color in protocol:
-        ax_b.add_patch(
-            Circle(
-                (x, 0.850),
-                0.019,
-                facecolor="white",
-                edgecolor=color,
-                lw=1.25,
-                zorder=3,
+    def rounded(x: float, y: float, w: float, h: float, color: str, zorder: int = 0) -> None:
+        ax.add_patch(
+            FancyBboxPatch(
+                (x, y), w, h, boxstyle="round,pad=0,rounding_size=0.05", facecolor=color, edgecolor="none",
+                zorder=zorder,
             )
         )
-        ax_b.add_patch(
-            Circle((x, 0.850), 0.006, facecolor=color, edgecolor="none", zorder=4)
-        )
-        ax_b.text(
-            x,
-            0.790,
-            text_value,
-            ha="center",
-            va="top",
-            fontsize=5.7,
-            linespacing=1.25,
-            fontweight="bold",
-            color=color,
-        )
 
-    ax_b.text(
-        0.015,
-        0.645,
-        "BIOLOGICAL SCALE",
-        fontsize=5.5,
-        color=COLORS["gray"],
-        fontweight="bold",
-    )
-    ax_b.text(
-        0.205,
-        0.645,
-        "CANDIDATE INFORMATION AND RESULT",
-        fontsize=5.5,
-        color=COLORS["gray"],
-        fontweight="bold",
-    )
-    ax_b.text(
-        0.835,
-        0.645,
-        "MAP UPDATE",
-        fontsize=5.5,
-        color=COLORS["gray"],
-        fontweight="bold",
-    )
+    def outcome_mark(x: float, y: float, kind: str, size: float = 4.3) -> None:
+        color = SEARCH_OUTCOME_COLORS[kind]
+        if kind == "positive":
+            ax.plot(x, y, marker="o", ms=size, mfc=color, mec=color, mew=0.5, zorder=5)
+        elif kind == "limited":
+            ax.plot(x, y, marker="^", ms=size + 0.7, mfc=color, mec=color, mew=0.5, zorder=5)
+        elif kind == "unsupported":
+            ax.plot(x, y, marker="x", ms=size, mec=color, mew=1.15, zorder=5)
+        else:
+            ax.plot(x, y, marker="o", ms=size, mfc="white", mec=color, mew=0.9, zorder=5)
 
-    status = {
-        "positive": ("●", COLORS["green"]),
-        "limited": ("▲", COLORS["amber"]),
-        "unsupported": ("×", COLORS["red"]),
-        "deferred": ("○", COLORS["gray"]),
-    }
-    row_specs = [
-        (
-            0.555,
-            COLORS["blue"],
-            "INTRINSIC\nSUBSTRATE",
-            [
-                ("positive", "Sequence +\npredicted fold"),
-                ("positive", "Geometry → burden,\nsite rank"),
-            ],
-            "whole-duplex signal\n+ between-substrate propensity",
-        ),
-        (
-            0.445,
-            COLORS["amber"],
-            "CONTEXT /\nREALIZATION",
-            [
-                ("positive", "Same-site\ntissue variation"),
-                ("unsupported", "RBP × bulk\nabundance"),
-                ("unsupported", "Broad repeat /\ntranscript panel"),
-                ("limited", "Bulk\nH3K36me3"),
-                ("deferred", "Matched donor / cell\nin vivo state"),
-            ],
-            "context dependence visible;\nresponsible state unresolved",
-        ),
-        (
-            0.335,
-            COLORS["green"],
-            "TARGET-LOCAL\nSELECTION",
-            [
-                ("limited", "Contact geometry +\nfocal node"),
-                ("positive", "Aligned local\nrepresentation"),
-                ("unsupported", "Shifted matched-\ncapacity control"),
-            ],
-            "target-centered local\nsignal recovered",
-        ),
-        (
-            0.225,
-            COLORS["purple"],
-            "STATISTICAL\nDEPENDENCE",
-            [
-                ("positive", "Additional valid\nhigh / low labels"),
-                ("positive", "Pair-first\nweighting"),
-            ],
-            "label recovery and weighting\nmake separable gains",
-        ),
-        (
-            0.115,
-            COLORS["navy"],
-            "MODEL\nSUFFICIENCY",
-            [
-                ("limited", "Graded objectives +\nshared tissues"),
-                ("unsupported", "Foundation\nrepresentations"),
-                ("unsupported", "All-A + joint\nintegration"),
-                ("positive", "Two-view\nintegration"),
-            ],
-            "targeted changes help; generic\ncomplexity yields little more",
-        ),
-    ]
-    for row_index, (y, color, label, items, conclusion) in enumerate(row_specs):
-        if row_index % 2 == 0:
-            ax_b.axhspan(
-                y - 0.057,
-                y + 0.060,
-                xmin=0.008,
-                xmax=0.992,
-                color="#F6F8F9",
+    def flow_arrow(x: float, y_top: float, y_bottom: float, notch: float = 0.45) -> None:
+        y_mid = (y_top + y_bottom) / 2
+        ax.add_patch(
+            Polygon(
+                [
+                    (x, y_top),
+                    (x + arrow_w * (1 - notch), y_top),
+                    (x + arrow_w, y_mid),
+                    (x + arrow_w * (1 - notch), y_bottom),
+                    (x, y_bottom),
+                    (x + arrow_w * notch, y_mid),
+                ],
+                closed=True,
+                facecolor=COLORS["flow_arrow"],
+                edgecolor="none",
                 zorder=0,
             )
-        ax_b.plot(
-            [0.018, 0.018],
-            [y - 0.048, y + 0.050],
-            color=color,
-            lw=3.0,
-            solid_capstyle="round",
         )
-        ax_b.text(
-            0.038,
-            y,
-            label,
-            ha="left",
-            va="center",
-            fontsize=6.25,
-            linespacing=1.18,
-            fontweight="bold",
-            color=color,
-        )
-        # Four evenly spaced slots; the five-entry context row uses slots sized to its
-        # labels so its last entry still clears the map-update column at x = 0.810.
-        item_x = (
-            [0.205, 0.328, 0.430, 0.556, 0.657]
-            if len(items) == 5
-            else [0.205, 0.355, 0.505, 0.655]
-        )
-        if len(items) > len(item_x):
-            raise RuntimeError(f"Fig. 1B row {label!r}: {len(items)} entries, {len(item_x)} slots")
-        for x, (kind, item) in zip(item_x, items):
-            marker, marker_color = status[kind]
-            ax_b.text(
-                x,
-                y + 0.016,
-                marker,
-                ha="left",
-                va="center",
-                fontsize=8.0,
-                fontweight="bold",
-                color=marker_color,
+
+    def group_label(x0: float, x1: float, y_rule: float, text: str, size: float) -> None:
+        ax.text((x0 + x1) / 2, y_rule + 0.05, text, ha="center", va="bottom", fontsize=size, fontweight="bold",
+                color=ink)
+        ax.plot([x0, x1], [y_rule, y_rule], color=COLORS["rule"], lw=0.9)
+
+    def heading(y_top: float, letter: str, title: str) -> None:
+        ax.text(0.02, y_top - 0.05, letter, fontsize=11, fontweight="bold", ha="left", va="top", color=ink)
+        ax.text(0.26, y_top - 0.07, title, fontsize=8.8, ha="left", va="top", color=ink)
+
+    def model_glyph(axis: plt.Axes, color: str) -> None:
+        """A small feed-forward network ('a model'); the wider middle layers stand for added capacity."""
+        layers = [3, 5, 6, 5, 2]
+        xs = np.linspace(0.14, 0.86, len(layers))
+        points = [np.c_[np.full(n, x), 0.5 + (np.arange(n) - (n - 1) / 2) * 0.15] for x, n in zip(xs, layers)]
+        for left, right in zip(points[:-1], points[1:]):
+            for p in left:
+                for q in right:
+                    axis.plot([p[0], q[0]], [p[1], q[1]], color=COLORS["edge_light"], lw=0.35, zorder=1)
+        for p in points:
+            axis.scatter(p[:, 0], p[:, 1], s=11, facecolor=color, edgecolor="white", lw=0.45, zorder=2)
+
+    def picture(key: str, x: float, y: float, w: float, h: float) -> None:
+        axis = ax.inset_axes((x / width, y / height, w / width, h / height), transform=ax.transAxes, zorder=2)
+        axis.set(xlim=(0, 1), ylim=(0, 1))
+        axis.set_axis_off()
+        if key == "substrate":
+            draw_duplex_art(axis, labels=True)
+        elif key == "context":
+            draw_context_art(axis, labels=False)
+        elif key == "target":
+            draw_duplex_art(axis, local=True, labels=True)
+        elif key == "dependence":  # the Figure 2A duplex with its site marks; the bracket groups them as one unit
+            draw_duplex_art(axis, sites=True)
+            axis.plot([0.06, 0.06, 0.94, 0.94], [0.80, 0.87, 0.87, 0.80], color=scale_color[key], lw=0.8)
+        else:
+            model_glyph(axis, scale_color[key])
+
+    # Panel A: the five questions.
+    heading(height, "A", "The selection problem defines biological and analytical axes")
+    top = height - a_head
+    for label, first, last in [("Biological scales", 0, 2), ("Analytical axes", 3, 4)]:
+        group_label(card_x(first), card_x(last) + card_w, top + 0.05, label, group_label_size)
+    for index, key in enumerate(SEARCH_SCALES):
+        x = card_x(index)
+        rounded(x, top - card_h, card_w, card_h, card_fill[key])
+        ax.plot([x + 0.07, x + card_w - 0.07], [top - 0.06] * 2, color=scale_color[key], lw=2.0,
+                solid_capstyle="round", zorder=1)
+        title, question = SEARCH_CARDS[key]
+        pad, y = 0.075, top - 0.13
+        ax.text(x + pad, y, title, ha="left", va="top", fontsize=card_title_size, fontweight="bold",
+                color=title_color[key], linespacing=1.12)
+        y -= line_height(card_title_size, 2, 1.2) + 0.05
+        ax.text(x + pad, y, question, ha="left", va="top", fontsize=question_size, color=ink, linespacing=1.22)
+        y -= line_height(question_size, 2, 1.22) + 0.06
+        picture(key, x + pad, y - art_h, card_w - 2 * pad, art_h)
+
+    # Panel B: test protocol -> findings per scale -> verdict.
+    b_top = height - a_height - panel_gap
+    heading(b_top, "B", "Controlled comparisons organize the retained evidence")
+    top, bottom = b_top - b_head, b_top - b_head - body
+    rule = b_top - b_head + 0.12
+    group_label(col_x, col_x + col_w, rule, "Test protocol", group_label_size - 0.6)
+    group_label(lane_x, lane_x + lane_w, rule, "Findings", group_label_size - 0.6)
+    group_label(end_x, width - 0.04, rule, "Verdict", group_label_size - 0.6)
+
+    step_h = 0.46
+    step_gap = (body - 4 * step_h) / 3
+    y = top
+    for index, name in enumerate(SEARCH_TESTS):
+        rounded(col_x, y - step_h, col_w, step_h, COLORS["step"])
+        ax.text(col_x + col_w / 2, y - step_h / 2, name, ha="center", va="center", fontsize=test_size,
+                fontweight="bold", color=ink, linespacing=1.18)
+        if index < len(SEARCH_TESTS) - 1:
+            ax.annotate(
+                "",
+                xy=(col_x + col_w / 2, y - step_h - step_gap + 0.015),
+                xytext=(col_x + col_w / 2, y - step_h - 0.015),
+                arrowprops=dict(arrowstyle="-|>", color=COLORS["rule"], lw=0.8, mutation_scale=6),
             )
-            ax_b.text(
-                x + 0.023,
-                y + 0.016,
-                item,
-                ha="left",
-                va="center",
-                fontsize=6.05,
-                color=COLORS["ink"],
-                linespacing=1.18,
-            )
-        ax_b.text(
-            0.810,
-            y,
-            conclusion,
-            ha="left",
-            va="center",
-            fontsize=5.75,
-            linespacing=1.25,
-            color=COLORS["navy"],
-            fontweight="bold",
-        )
+        y -= step_h + step_gap
+    flow_arrow(col_x + col_w + 0.04, top, bottom)
 
-    legend_items = [
-        ("positive", "supported / selected"),
-        ("limited", "limited"),
-        ("unsupported", "unsupported formulation"),
-        ("deferred", "matched data unavailable"),
-    ]
-    for x, (kind, label) in zip([0.205, 0.405, 0.535, 0.755], legend_items):
-        marker, color = status[kind]
-        ax_b.text(
-            x,
-            0.018,
-            marker,
-            ha="left",
-            va="center",
-            fontsize=7.8,
-            fontweight="bold",
-            color=color,
-        )
-        ax_b.text(
-            x + 0.025,
-            0.018,
-            label,
-            ha="left",
-            va="center",
-            fontsize=6.05,
-            color=COLORS["gray"],
-        )
+    y = top
+    for key in SEARCH_SCALES:
+        h = lane_h[key]
+        rounded(lane_x, y - h, lane_w, h, card_fill[key])
+        ax.plot([lane_x + 0.045] * 2, [y - 0.06, y - h + 0.06], color=scale_color[key], lw=2.0,
+                solid_capstyle="round", zorder=1)
+        ax.text(lane_x + 0.10, y - h / 2, SEARCH_CARDS[key][0], ha="left", va="center", fontsize=lane_title_size,
+                fontweight="bold", color=title_color[key], linespacing=1.12)
+        x0 = lane_x + lane_title_w + 0.10
+        slot = (lane_x + lane_w - 0.06 - x0) / per_row
+        for n, (kind, label) in enumerate(SEARCH_LANES[key]):
+            row, column = divmod(n, per_row)
+            x, yc = x0 + column * slot, y - 0.04 - row_h * (row + 0.5)
+            outcome_mark(x + 0.05, yc, kind)
+            ax.text(x + 0.12, yc, label, ha="left", va="center", fontsize=chip_size, color=ink, linespacing=1.12)
+        y -= h + lane_gap
+    flow_arrow(lane_x + lane_w + 0.04, top, bottom)
 
-    panel_label(ax_c, "C")
-    ax_c.set_title(
-        "The completed search changes the next question",
-        loc="left",
-        fontweight="bold",
-    )
-    synthesis = [
-        (
-            0.015,
-            0.300,
-            COLORS["green"],
-            "RECOVERABLE",
-            "Whole-duplex sequence–structure\nPair geometry and spacing\nAligned target-local information\nPair-aware statistical weighting",
-        ),
-        (
-            0.345,
-            0.300,
-            COLORS["amber"],
-            "PARTIALLY RESOLVED",
-            "Tissue-associated variation is visible\nBulk-context screens lack consistent gains\nTested model extensions yield limited returns",
-        ),
-        (
-            0.675,
-            0.310,
-            COLORS["purple"],
-            "MEASURE NEXT",
-            "Editing paired to donor and cell state\nTranscript processing and regulator occupancy\nADAR state and in vivo RNA conformation",
-        ),
-    ]
-    for x, width, color, heading, detail in synthesis:
-        ax_c.axvspan(x, x + width, ymin=0.25, ymax=0.88, color=color, alpha=0.065)
-        ax_c.plot(
-            [x + 0.012, x + width - 0.012],
-            [0.84, 0.84],
-            color=color,
-            lw=2.4,
-            solid_capstyle="round",
-        )
-        ax_c.text(
-            x + 0.015,
-            0.775,
-            heading,
-            ha="left",
-            va="top",
-            fontsize=7.0,
-            fontweight="bold",
-            color=color,
-        )
-        ax_c.text(
-            x + 0.015,
-            0.650,
-            detail,
-            ha="left",
-            va="top",
-            fontsize=6.15,
-            linespacing=1.50,
-            color=COLORS["ink"],
-        )
+    y = top
+    for (title, kind, _), wrapped, h in zip(SEARCH_VERDICTS, verdict_lines, verdict_h):
+        color = SEARCH_OUTCOME_COLORS[kind]
+        fill = _mix_white(color, 0.12)
+        rounded(end_x, y - h, end_w, h, fill)
+        ax.plot([end_x + 0.07, end_x + end_w - 0.07], [y - 0.055] * 2, color=color, lw=2.0, solid_capstyle="round")
+        ax.text(end_x + 0.10, y - 0.165, title, ha="left", va="center", fontsize=card_title_size - 0.3,
+                fontweight="bold", color=_readable(color, fill))
+        y_line = y - 0.30
+        for item in wrapped:
+            ax.text(end_x + 0.10, y_line, "\n".join(item), ha="left", va="top", fontsize=verdict_size, color=ink,
+                    linespacing=1.18)
+            y_line -= len(item) * 0.112 + 0.035
+        y -= h + box_gap
 
-    ax_c.add_patch(
-        FancyArrowPatch(
-            (0.660, 0.545),
-            (0.680, 0.545),
-            arrowstyle="-|>",
-            mutation_scale=8.0,
-            color=COLORS["purple"],
-            lw=1.0,
-        )
-    )
-    ax_c.plot([0.015, 0.985], [0.185, 0.185], color="#C6D0D5", lw=0.8)
-    ax_c.text(
-        0.018,
-        0.120,
-        "FROZEN SYNTHESIS CHECK",
-        ha="left",
-        va="center",
-        fontsize=6.3,
-        fontweight="bold",
-        color=COLORS["navy"],
-    )
-    ax_c.text(
-        0.222,
-        0.120,
-        "The selected principles improved AUROC, AUPRC, F1, and Brier score in all five held-out endpoints.",
-        ha="left",
-        va="center",
-        fontsize=6.35,
-        color=COLORS["ink"],
-    )
-    ax_c.text(
-        0.222,
-        0.063,
-        "unseen benchmark pairs · external-cohort transport remains untested",
-        ha="left",
-        va="center",
-        fontsize=5.45,
-        color=COLORS["gray"],
-    )
+    x, y_legend = lane_x, b_top - b_height + 0.13
+    for (kind, label), label_w in zip(SEARCH_LEGEND, legend_widths):
+        outcome_mark(x + 0.05, y_legend, kind)
+        ax.text(x + 0.12, y_legend, label, ha="left", va="center", fontsize=6.2, color=muted)
+        x += 0.12 + label_w + 0.20
+    ax.text(x, y_legend, "* exploratory screen", ha="left", va="center", fontsize=6.2, color=muted)
 
-    figure.subplots_adjust(left=0.055, right=0.992, top=0.975, bottom=0.025)
     save(figure, output, "figure0_search_space")
 
 
