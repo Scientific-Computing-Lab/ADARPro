@@ -1882,6 +1882,52 @@ def add_nonhuman_claims() -> None:
         raise RuntimeError("nonhuman transfer: the artery spacing differences beyond noise are not exactly the acorn worm")
 
 
+def add_natural_prevalence_share_claims() -> None:
+    """Share of edited sites in the natural-prevalence pools (SI section J): positives (tp + fn) over n, from the
+    selected predictor's natural-prevalence comparison (experiments/runs/step11b/natural_prevalence/comparison).
+    Guards the J sentence: the edited count equals the balanced canonical rows' (step6 comparison), those rows are
+    about half edited, natural-pool precision is below canonical precision, and muscle's is the lowest."""
+    precision: dict[str, tuple[float, float]] = {}
+    for context in ("MuscleSkeletal", "Liver"):
+        path = ROOT / f"experiments/runs/step11b/natural_prevalence/comparison/{context}/metrics.csv"
+        frame = pd.read_csv(path)
+        frame = frame[frame.model.isin(sources.NATURAL_MODELS)]
+        if set(frame.model) != set(sources.NATURAL_MODELS):
+            raise RuntimeError(f"{path}: expected models {sources.NATURAL_MODELS}, got {sorted(frame.model)}")
+        positives = set((frame.tp + frame.fn).astype(int))
+        sizes = set(frame.n.astype(int))
+        if len(positives) != 1 or len(sizes) != 1:
+            raise RuntimeError(f"{path}: positives {positives} or n {sizes} differ between models")
+        positive, size = positives.pop(), sizes.pop()
+        canonical_path = ROOT / f"experiments/runs/step6/richer_supervision/pair_local_ensemble_comparison/{context}/metrics.csv"
+        canonical = pd.read_csv(canonical_path)
+        canonical_positives = set((canonical.tp + canonical.fn).astype(int))
+        if canonical_positives != {positive}:
+            raise RuntimeError(f"{context}: natural-pool edited count {positive} differs from canonical {canonical_positives}")
+        canonical_share = positive / int(canonical.n.iloc[0])
+        if not 0.45 <= canonical_share <= 0.55:
+            raise RuntimeError(f"{context}: canonical edited share {canonical_share:.3f} is not about half")
+        if frame.precision.max() >= canonical.precision.min():
+            raise RuntimeError(f"{context}: natural-pool precision is not below canonical precision")
+        precision[context] = (float(frame.precision.min()), float(frame.precision.max()))
+        share = 100 * positive / size
+        add(
+            f"natural_prevalence_edited_share_{context}",
+            f"{context} natural-prevalence pool: edited (high) sites as a share of all eligible high/low sites",
+            share,
+            f"{share:.1f}",
+            "percent",
+            "development, natural-prevalence pool (descriptive)",
+            path,
+            f"(tp + fn) / n, identical for models {', '.join(sources.NATURAL_MODELS)}; {positive} of {size}",
+            "SI natural-prevalence section (J)",
+            "one decimal (percent)",
+            f"NatPrevEditedShare{CONTEXT_MACRO[context]}",
+        )
+    if precision["MuscleSkeletal"][1] >= precision["Liver"][0]:
+        raise RuntimeError("muscle natural-pool precision is not the lowest")
+
+
 def write_outputs() -> None:
     ledger_path = PAPER / "numerical_claim_ledger.csv"
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1918,6 +1964,7 @@ def main() -> None:
     add_final_training_claims()
     add_reformer_claims()
     add_nonhuman_claims()
+    add_natural_prevalence_share_claims()
     write_outputs()
 
 
