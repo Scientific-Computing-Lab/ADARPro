@@ -1050,8 +1050,8 @@
     <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(184.32 221.287294)">predicted fold</text>
    </g>
    <g id="text_30">
-    <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(249.6 214.776965)">Geometry →</text>
-    <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(249.6 221.276849)">burden, site rank</text>
+    <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(249.6 214.73966)">Pair geometry →</text>
+    <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(249.6 221.239543)">burden, site rank</text>
    </g>
    <g id="text_31">
     <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #222222" x="314.88" y="217.989602" transform="rotate(-0 314.88 217.989602)">Burden gate</text>
@@ -1089,8 +1089,7 @@
     <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(184.32 321.427543)">representation</text>
    </g>
    <g id="text_40">
-    <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(249.6 314.92766)">Contact</text>
-    <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; fill: #222222" transform="translate(249.6 321.427543)">geometry*</text>
+    <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #222222" x="249.6" y="318.177602" transform="rotate(-0 249.6 318.177602)">Target-contact*</text>
    </g>
    <g id="text_41">
     <text style="font-size: 6.283002px; font-family: 'Nimbus Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #222222" x="314.88" y="318.177602" transform="rotate(-0 314.88 318.177602)">Focal node</text>

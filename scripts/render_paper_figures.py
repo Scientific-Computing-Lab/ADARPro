@@ -418,7 +418,7 @@ SEARCH_TESTS = [
 SEARCH_LANES = {  # tested ideas per scale, ordered by outcome; * = exploratory screen
     "substrate": [
         ("positive", "Sequence +\npredicted fold"),
-        ("positive", "Geometry →\nburden, site rank"),
+        ("positive", "Pair geometry →\nburden, site rank"),
         ("limited", "Burden gate"),
     ],
     "context": [
@@ -430,7 +430,7 @@ SEARCH_LANES = {  # tested ideas per scale, ordered by outcome; * = exploratory 
     ],
     "target": [
         ("positive", "Aligned local\nrepresentation"),
-        ("limited", "Contact\ngeometry*"),
+        ("limited", "Target-contact*"),
         ("limited", "Focal node"),
     ],
     "dependence": [
