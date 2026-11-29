@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import itertools
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -17,7 +16,9 @@ import matplotlib.text as mtext
 import numpy as np
 import pandas as pd
 from matplotlib.colors import Normalize
-from matplotlib.patches import Circle, FancyArrow, FancyArrowPatch, FancyBboxPatch, Polygon
+from matplotlib.legend_handler import HandlerTuple
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle, FancyArrow, FancyArrowPatch, FancyBboxPatch, Patch, Polygon, Rectangle
 import paper_sources as sources
 from paper_licensed_art import embed_licensed_art
 from paper_vector_diagrams import context as draw_context_art
@@ -99,6 +100,16 @@ COLORS = {
     "strand": "#A9B8C2",
     "strand_rung": "#C9D3DA",
     "spacing_wedge": "#FBEFD6",
+    # Fig. S5: the chance diagonal of the ROC panels.
+    "roc_chance": "#BBBBBB",
+    # Fig. S7: the human training histogram behind the nonhuman outlines.
+    "reference_histogram": "#CDD3D8",
+    # Fig. S8: range bands (sites that move by 15 points or more in the dark shade) and the switch matrix's diagonal.
+    "range_band": "#CDD2D7",
+    "range_band_emphasis": "#4A4F55",
+    "matrix_diagonal": "#EEF0F2",
+    # Supplementary post-hoc diagnostics: the left spine of the forest-plot columns after the first.
+    "spine_secondary": "#BBBBBB",
 }
 
 
@@ -2931,6 +2942,578 @@ def figure4(output: Path, source: Path) -> None:
     save(figure, output, "figure4_locked_validation")
 
 
+def _s1_axes_row(figure: plt.Figure, n: int, left: float, right: float, bottom: float, top: float,
+                 gap: float) -> list[plt.Axes]:
+    """A row of n equal axes; margins and gaps in inches."""
+    width, height = figure.get_size_inches()
+    panel_width = (width - left - right - gap * (n - 1)) / n
+    return [figure.add_axes([(left + i * (panel_width + gap)) / width, bottom / height, panel_width / width,
+                             (height - bottom - top) / height]) for i in range(n)]
+
+
+def _s1_data_axes(axis: plt.Axes) -> None:
+    """Left and bottom spines only, ink ticks, light horizontal grid behind the data."""
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+    axis.grid(axis="y", color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+
+
+def _s1_panel_heading(figure: plt.Figure, axis: plt.Axes, letter: str, title: str) -> None:
+    """Bold panel letter at the panel's left, regular heading 0.24 in to its right; placed in figure fractions."""
+    width, height = figure.get_size_inches()
+    x0 = axis.get_position().x0 * width - 0.17
+    figure.text(x0 / width, (height - 0.06) / height, letter, ha="left", va="top", fontsize=11,
+                fontweight="bold", color=COLORS["text"])
+    figure.text((x0 + 0.24) / width, (height - 0.085) / height, title, ha="left", va="top", fontsize=8.8,
+                color=COLORS["text"])
+
+
+_s2_row_names = {  # source-table feature -> printed row name
+    "Inverted-Alu geometry, muscle": "Pair geometry incl. spacing, muscle",
+}
+_s2_controls = {"Matched random features, muscle", "H3K36me3 +1 Mb control, liver"}
+_s2_row_y = [0.0, 1.25, 2.02, 3.27, 4.52, 5.29]  # each control sits close under its candidate
+_s2_metric_offset = {"auroc": -0.25, "auprc": 0.0, "f1": 0.25}  # y is inverted: AUROC on top of each row
+_s2_metric_style = {
+    "auroc": ("metric_auroc", "o"),
+    "auprc": ("metric_auprc", "s"),
+    "f1": ("metric_f1", "D"),
+}
+
+
+def _s2_interval_color(lower: float, upper: float) -> str:
+    # Interval colour = verdict (all three metrics are higher-is-better).
+    if lower > 0:
+        return COLORS["green"]
+    if upper < 0:
+        return COLORS["red"]
+    return COLORS["lineage_cross"]
+
+
+def _s2_marker_size(marker: str) -> float:
+    return 4.0 if marker == "D" else 4.4
+
+
+def _s2_feature_controls(negative: pd.DataFrame, features: list[str]) -> plt.Figure:
+    """Candidate-minus-reference intervals per feature and metric; control rows hollow, shaded and muted."""
+    if len(negative) != 3 * len(features) or set(negative.feature) != set(features):
+        raise RuntimeError("figureS2: unexpected feature rows")
+    if len(features) != len(_s2_row_y) or not _s2_controls <= set(features):
+        raise RuntimeError("figureS2: row layout does not match the features")
+    ink, muted = COLORS["text"], COLORS["text_muted"]
+    width, height = TEXTWIDTH_IN, 3.30
+    left, right, bottom, top = 1.98, 0.08, 0.45, 0.50
+    figure = plt.figure(figsize=(width, height))
+    axis = figure.add_axes(
+        [left / width, bottom / height, (width - left - right) / width, (height - bottom - top) / height]
+    )
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(ink)
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=ink, width=0.7, length=3)
+    axis.grid(axis="x", color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+    axis.set_xlim(-6.15, 1.6)
+    axis.set_ylim(_s2_row_y[-1] + 0.55, _s2_row_y[0] - 0.55)
+    axis.axvline(0, color=ink, lw=0.8, zorder=1)
+    for feature, y in zip(features, _s2_row_y):
+        if feature in _s2_controls:
+            axis.axhspan(y - 0.38, y + 0.38, color=COLORS["band_development"], lw=0, zorder=0)
+    for feature, y in zip(features, _s2_row_y):
+        hollow = feature in _s2_controls
+        for metric, (color_key, marker) in _s2_metric_style.items():
+            row = negative[(negative.feature == feature) & (negative.metric == metric)]
+            if len(row) != 1:
+                raise RuntimeError(f"figureS2: expected one row for {feature}, {metric}")
+            row = row.iloc[0]
+            lower, median, upper = 100 * row["lower"], 100 * row["median"], 100 * row["upper"]
+            y_metric = y + _s2_metric_offset[metric]
+            color = COLORS[color_key]
+            axis.plot(
+                [lower, upper],
+                [y_metric, y_metric],
+                color=_s2_interval_color(lower, upper),
+                lw=1.3,
+                solid_capstyle="butt",
+                zorder=2,
+                gid=f"ci|{feature}|{metric}",
+            )
+            axis.plot(
+                [median],
+                [y_metric],
+                ls="none",
+                marker=marker,
+                ms=_s2_marker_size(marker),
+                mfc="white" if hollow else color,
+                mec=color,
+                mew=1.1 if hollow else 0.5,
+                zorder=3,
+                gid=f"pt|{feature}|{metric}",
+            )
+    axis.set_yticks(_s2_row_y)
+    axis.set_yticklabels([_s2_row_names.get(feature, feature) for feature in features], fontsize=7.0)
+    axis.tick_params(axis="y", length=0, pad=5)
+    for label, feature in zip(axis.get_yticklabels(), features):
+        label.set_color(muted if feature in _s2_controls else ink)
+    axis.set_xticks(list(range(-6, 2)))
+    axis.tick_params(axis="x", labelsize=6.9)
+    axis.set_xlabel("Candidate − same-fold reference (percentage points)", fontsize=7.3, color=ink, labelpad=3)
+    figure.text(
+        0.06 / width,
+        (height - 0.08) / height,
+        "Development · exploratory screens",
+        ha="left",
+        va="top",
+        fontsize=6.8,
+        color=muted,
+    )
+    metric_key = []
+    for metric, (color_key, marker) in _s2_metric_style.items():
+        color = COLORS[color_key]
+        handle = plt.Line2D(
+            [], [], ls="none", marker=marker, ms=_s2_marker_size(marker), mfc=color, mec=color, mew=0.5
+        )
+        metric_key.append((handle, metric.upper()))
+    metric_key.append(
+        (
+            plt.Line2D([], [], ls="none", marker="o", ms=4.4, mfc="white", mec=ink, mew=1.1),
+            "hollow = control (shaded row)",
+        )
+    )
+    interval_key = [
+        (plt.Line2D([], [], color=COLORS["green"], lw=1.3), "interval excludes 0, better"),
+        (plt.Line2D([], [], color=COLORS["lineage_cross"], lw=1.3), "includes 0"),
+        (plt.Line2D([], [], color=COLORS["red"], lw=1.3), "excludes 0, worse"),
+    ]
+    for key_row, (items, y_in) in enumerate([(metric_key, height - 0.06), (interval_key, height - 0.24)]):
+        legend = figure.legend(
+            [handle for handle, _ in items],
+            [text for _, text in items],
+            loc="upper left",
+            bbox_to_anchor=(left / width, y_in / height),
+            ncol=len(items),
+            frameon=False,
+            fontsize=6.8,
+            handlelength=1.5 if key_row else 0.9,
+            handletextpad=0.45,
+            columnspacing=1.5,
+            borderaxespad=0,
+            borderpad=0,
+        )
+        for text in legend.get_texts():
+            text.set_color(ink)
+    return figure
+
+
+def _s3_data_axes(axis: plt.Axes) -> None:
+    """Left and bottom spines only, ink ticks, light horizontal grid behind the data."""
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+    axis.grid(axis="y", color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+
+
+def _s3_spread(positions: list[float], min_gap: float) -> np.ndarray:
+    """Push label positions (inches) apart to at least min_gap, keeping their order."""
+    order = np.argsort(positions)
+    positions = np.asarray(positions, float).copy()
+    for a, b in zip(order[:-1], order[1:]):
+        if positions[b] - positions[a] < min_gap:
+            positions[b] = positions[a] + min_gap
+    return positions
+
+
+def _s4_direction_cue(axis: plt.Axes, y: float, left_word: str, right_word: str) -> None:
+    """Muted direction words either side of the zero line: "<- left_word" and "right_word ->"."""
+    style = dict(va="center", fontsize=6.8, color=COLORS["text_muted"], zorder=4)
+    axis.text(-0.1, y, f"← {left_word}", ha="right", **style)
+    axis.text(0.1, y, f"{right_word} →", ha="left", **style)
+
+
+def _s6_data_axes(axis: plt.Axes) -> None:
+    """Left and bottom spines only, ink ticks and tick labels, light horizontal grid behind the data."""
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3, labelsize=6.8)
+    axis.grid(axis="y", color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+
+
+def _s7_data_axes(axis: plt.Axes, grid_axis: str | None = "x") -> None:
+    """Left and bottom spines only, ink ticks, a light grid behind the data."""
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+    if grid_axis:
+        axis.grid(axis=grid_axis, color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+
+
+# Fig. S8 (tissue context and pair stability): layout in inches on a TEXTWIDTH_IN x _s8_height canvas.
+_s8_height = 4.94
+_s8_type = {"tick": 7.0, "label": 7.4, "note": 6.6, "cell": 6.6, "block": 7.0, "legend": 7.0, "status": 6.6,
+            "letter": 11, "title": 8.8}
+_s8_rects = {"A": (0.56, 3.02, 2.86, 1.52), "B": (4.55, 3.02, 1.70, 1.52), "C": (1.00, 0.62, 5.95, 1.55)}
+_s8_letter_x = {"A": 0.02, "B": 3.70, "C": 0.02}
+_s8_headings = {
+    "A": "Editing differs at matched sites",
+    "B": "Strict state switches are asymmetric",
+    "C": "Substrate rankings remain correlated across tissues on identical site sets",
+}
+_s8_status = "All panels: post-hoc development analysis"
+_s8_emphasis = 15  # sites that move by at least this many points are drawn dark
+_s8_band_edges = [0, 1, 5, 10, 15, 25, 50, np.inf]
+_s8_band_labels = ["<1", "1–5", "5–10", "10–15", "15–25", "25–50", "≥50"]
+_s8_tissues = ["Artery", "Brain", "Liver", "MuscleSkeletal"]
+_s8_tissue_labels = ["Artery", "Brain", "Liver", "Skeletal\nmuscle"]
+_s8_pairs = [
+    ("Artery", "Brain"),
+    ("Artery", "Liver"),
+    ("Artery", "MuscleSkeletal"),
+    ("Brain", "Liver"),
+    ("Brain", "MuscleSkeletal"),
+    ("Liver", "MuscleSkeletal"),
+]
+_s8_pair_labels = ["Artery–Brain", "Artery–Liver", "Artery–Muscle", "Brain–Liver", "Brain–Muscle", "Liver–Muscle"]
+_s8_measures = [  # metric, label, colour key, marker, marker size, row offset
+    ("mean_editing_spearman", "Mean EditingIndex", "metric_auroc", "o", 4.4, 0.12),
+    ("high_fraction_spearman", "High-editing fraction", "metric_auprc", "s", 4.0, -0.12),
+]
+
+
+def _s8_axes(figure: plt.Figure, x: float, y: float, w: float, h: float) -> plt.Axes:
+    return figure.add_axes([x / TEXTWIDTH_IN, y / _s8_height, w / TEXTWIDTH_IN, h / _s8_height])
+
+
+def _s8_data_axes(axis: plt.Axes, grid: str | None = "y") -> None:
+    """Left and bottom spines only, a light grid behind the data, ink ticks."""
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+    if grid:
+        axis.grid(axis=grid, color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+
+
+def _s8_heading(figure: plt.Figure, axis: plt.Axes, letter: str) -> float:
+    """Panel letter and a regular-weight heading on one baseline, 0.17 in above the axes."""
+    y = axis.get_position().y1 * _s8_height + 0.17
+    x = _s8_letter_x[letter]
+    figure.text(x / TEXTWIDTH_IN, y / _s8_height, letter, ha="left", va="baseline", fontsize=_s8_type["letter"],
+                fontweight="bold", color=COLORS["text"])
+    figure.text((x + 0.24) / TEXTWIDTH_IN, y / _s8_height, _s8_headings[letter], ha="left", va="baseline",
+                fontsize=_s8_type["title"], color=COLORS["text"])
+    return y
+
+
+def _s8_panel_a(axis: plt.Axes, site_range: np.ndarray) -> None:
+    """Share of sites per range band; the printed shares at or above each threshold as a label block."""
+    bands = np.array([100 * float(((site_range >= lo) & (site_range < hi)).mean())
+                      for lo, hi in zip(_s8_band_edges[:-1], _s8_band_edges[1:])])
+    if abs(bands.sum() - 100) > 1e-9:
+        raise RuntimeError("Fig. S8A: range bands do not cover every site")
+    x = np.arange(len(_s8_band_labels))
+    for k, (lo, h) in enumerate(zip(_s8_band_edges[:-1], bands)):
+        axis.bar(x[k], h, width=0.74, color=COLORS["range_band_emphasis"] if lo >= _s8_emphasis
+                 else COLORS["range_band"], zorder=3)
+    axis.set_xticks(x, _s8_band_labels)
+    axis.set_xlim(-0.6, len(x) - 0.4)
+    axis.set_ylim(0, 50)
+    axis.set_yticks([0, 10, 20, 30, 40, 50])
+    _s8_data_axes(axis, "y")
+    axis.tick_params(axis="x", length=0, pad=3, labelsize=_s8_type["tick"])
+    axis.tick_params(axis="y", labelsize=_s8_type["tick"])
+    axis.set_xlabel("Within-site EditingIndex range, in bands (percentage points)", fontsize=_s8_type["label"])
+    axis.set_ylabel("Sites in band (%)", fontsize=_s8_type["label"])
+    axis.text(0.99, 0.99, f"{len(site_range):,} sites observed in all four tissues", transform=axis.transAxes,
+              ha="right", va="top", fontsize=_s8_type["note"], color=COLORS["text_muted"])
+    row = 0
+    for threshold in (1, 5, 10, 15):  # the printed thresholds; the claim ledger checks them against the analysis
+        share = 100 * float((site_range >= threshold).mean())
+        emph = threshold == _s8_emphasis
+        axis.text(0.99, 0.80 - row * 0.095, f"≥{threshold} point{'s' if threshold > 1 else ''}: {share:.1f}%",
+                  transform=axis.transAxes, ha="right", va="top", fontsize=_s8_type["block"],
+                  color=COLORS["range_band_emphasis"] if emph else COLORS["text_muted"],
+                  fontweight="bold" if emph else "normal",
+                  bbox=dict(boxstyle="square,pad=0.12", fc="white", ec="none"))
+        row += 1
+
+
+def _s8_panel_b(figure: plt.Figure, axis: plt.Axes, switches: pd.DataFrame) -> None:
+    """Directed strict-switch matrix: sites and rate per 10,000 shared sites, with its colour scale."""
+    rate = np.full((4, 4), np.nan)
+    count = np.zeros((4, 4), dtype=int)
+    for row in switches.itertuples(index=False):
+        i, j = _s8_tissues.index(row.edited_tissue), _s8_tissues.index(row.nonedited_tissue)
+        rate[i, j], count[i, j] = row.strict_switch_per_10000_shared, row.strict_switch_sites
+    top = float(np.nanmax(rate))
+    norm = Normalize(0, top)
+    cmap = plt.get_cmap("YlOrRd")
+    for i in range(4):
+        for j in range(4):
+            fc = COLORS["matrix_diagonal"] if i == j or np.isnan(rate[i, j]) else cmap(norm(rate[i, j]))
+            axis.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fc=fc, ec="white", lw=1.2))
+            if i == j:
+                continue
+            axis.text(j, i, f"{count[i, j]:,}\n({rate[i, j]:.1f})", ha="center", va="center",
+                      fontsize=_s8_type["cell"], color="white" if rate[i, j] > 0.7 * top else COLORS["text"],
+                      linespacing=1.05)
+    axis.set_xlim(-0.5, 3.5)
+    axis.set_ylim(3.5, -0.5)
+    axis.set_xticks(range(4), _s8_tissue_labels)
+    axis.set_yticks(range(4), _s8_tissue_labels)
+    axis.tick_params(length=0, pad=3, labelsize=_s8_type["tick"], colors=COLORS["text"])
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+    axis.set_xlabel("Nonedited tissue (<1%)", fontsize=_s8_type["label"])
+    axis.set_ylabel("Edited tissue (≥15%)", fontsize=_s8_type["label"])
+    box = axis.get_position()
+    scale = figure.add_axes([box.x1 + 0.10 / TEXTWIDTH_IN, box.y0, 0.09 / TEXTWIDTH_IN, box.height])
+    steps = np.linspace(0, top, 61)
+    for lo, hi in zip(steps[:-1], steps[1:]):
+        scale.add_patch(plt.Rectangle((0, lo), 1, hi - lo, fc=cmap(norm((lo + hi) / 2)), ec="none"))
+    scale.set_xlim(0, 1)
+    scale.set_ylim(0, top)
+    scale.set_xticks([])
+    scale.set_yticks([0, 20, 40, 60, 80, 100, 120])
+    scale.yaxis.tick_right()
+    scale.yaxis.set_label_position("right")
+    scale.set_ylabel("Switches per 10,000 shared sites", fontsize=_s8_type["note"], labelpad=3, color=COLORS["text"])
+    scale.tick_params(axis="y", labelsize=_s8_type["note"], length=2, width=0.6, colors=COLORS["text"])
+    for spine in scale.spines.values():
+        spine.set_visible(False)
+
+
+def _s8_panel_c(figure: plt.Figure, axis: plt.Axes, stability: pd.DataFrame) -> None:
+    """Pair-stability Spearman correlations with their 95% pair-bootstrap intervals; key below the axis."""
+    y = np.arange(len(_s8_pairs))[::-1]
+    for metric, _, key, marker, size, offset in _s8_measures:
+        ordered = []
+        for first, second in _s8_pairs:
+            row = stability[
+                stability.first_tissue.eq(first) & stability.second_tissue.eq(second) & stability.metric.eq(metric)
+            ]
+            if len(row) != 1:
+                raise RuntimeError(f"missing pair-stability row: {first}, {second}, {metric}")
+            ordered.append(row.iloc[0])
+        values = pd.DataFrame(ordered).reset_index(drop=True)
+        axis.errorbar(values.spearman, y + offset,
+                      xerr=np.vstack([values.spearman - values.lower, values.upper - values.spearman]), fmt="none",
+                      ecolor=COLORS[key], elinewidth=1.1, capsize=0, zorder=3)
+        axis.plot(values.spearman, y + offset, ls="none", marker=marker, ms=size, color=COLORS[key], mec="white",
+                  mew=0.4, zorder=4)
+    axis.set_yticks(y, _s8_pair_labels)
+    axis.set_ylim(-0.6, len(_s8_pairs) - 0.4)
+    axis.set_xlim(0.5, 1.0)
+    axis.set_xticks([0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+    _s8_data_axes(axis, "x")
+    axis.spines["left"].set_visible(False)
+    axis.tick_params(axis="y", length=0, pad=4, labelsize=_s8_type["tick"])
+    axis.tick_params(axis="x", labelsize=_s8_type["tick"])
+    axis.set_xlabel("Spearman correlation across Alu pairs (95% pair-bootstrap interval)", fontsize=_s8_type["label"])
+    handles = [plt.Line2D([], [], color=COLORS[key], marker=marker, ms=size, lw=1.1, mec="white", mew=0.4)
+               for _, _, key, marker, size, _ in _s8_measures]
+    box = axis.get_position()
+    figure.legend(handles, [label for _, label, *_ in _s8_measures], loc="lower center", ncol=2, frameon=False,
+                  bbox_to_anchor=((box.x0 + box.x1) / 2, 0.02 / _s8_height), bbox_transform=figure.transFigure,
+                  handlelength=1.9, columnspacing=2.0, fontsize=_s8_type["legend"], borderaxespad=0)
+
+
+# Supplementary post-hoc diagnostics figure: layout constants and drawing helpers.
+_s9_W = TEXTWIDTH_IN  # printed at \textwidth
+_s9_H = 4.78
+_s9_SIZE = {"letter": 11.0, "title": 8.8, "label": 7.2, "tick": 6.8, "head": 7.0, "note": 6.6, "key": 6.8}
+_s9_RC = {
+    "text.color": COLORS["text"],
+    "axes.labelcolor": COLORS["text"],
+    "xtick.color": COLORS["text"],
+    "ytick.color": COLORS["text"],
+    "axes.edgecolor": COLORS["text"],
+    "font.size": _s9_SIZE["tick"],
+    "axes.labelsize": _s9_SIZE["label"],
+    "xtick.labelsize": _s9_SIZE["tick"],
+    "ytick.labelsize": _s9_SIZE["tick"],
+    "svg.fonttype": "none",
+    "axes.linewidth": 0.7,
+    "legend.frameon": False,
+}
+_s9_TISSUE = {
+    "Artery": COLORS["tissue_artery"],
+    "Brain": COLORS["tissue_brain"],
+    "Liver": COLORS["tissue_liver"],
+    "MuscleSkeletal": COLORS["tissue_muscle"],
+    "Combined": COLORS["tissue_combined"],
+}
+_s9_LABELS = dict(CONTEXT_LABELS, MuscleSkeletal="Skeletal\nmuscle")
+_s9_SELECTED = {"color": COLORS["green"], "marker": "o", "ms": 4.4, "label": "Selected predictor"}
+_s9_LOCAL = {"color": COLORS["key_marker"], "marker": "D", "ms": 3.7, "label": "Aligned local"}
+# (candidate, reference, column header)
+_s9_STEPS = [
+    ("pair_first", "development_reference", "Pair-first whole-duplex\n− internal reference"),
+    ("focal", "pair_first", "Focal-node graph\n− pair-first"),
+    ("target_local", "pair_first", "Aligned local\n− pair-first"),
+    ("gap_stage", "pair_first", "Selected predictor\n− pair-first"),
+]
+_s9_STEM_ORDER = ["0", "1-5", "6-10", "11-20", ">20"]
+_s9_STEM_LABELS = ["0\n(unpaired)", "1–5", "6–10", "11–20", ">20"]
+
+
+def _s9_check_range(values, low: float, high: float, panel: str) -> None:
+    """The axes have fixed ranges; refuse to draw a value outside them."""
+    values = np.asarray(values, dtype=float)
+    if values.min() < low or values.max() > high:
+        raise RuntimeError(f"figureS8 panel {panel}: values {values.min():.4g}..{values.max():.4g} outside the axis "
+                           f"range {low}..{high}")
+
+
+def _s9_steps(contrasts: pd.DataFrame) -> list[dict]:
+    """Within-duplex AUROC gain of each step (percentage points) with its paired interval, per endpoint."""
+    steps = []
+    for candidate, reference, head in _s9_STEPS:
+        rows = contrasts[(contrasts.candidate == candidate) & (contrasts.reference == reference)].set_index("context")
+        if rows.empty or rows.index.duplicated().any():
+            raise RuntimeError(f"contrast rows for {candidate} - {reference}: {list(rows.index)}")
+        steps.append({"candidate": candidate, "head": head,
+                      "rows": {c: (100 * rows.loc[c, "mean_difference"], 100 * rows.loc[c, "lower"],
+                                   100 * rows.loc[c, "upper"]) for c in CONTEXTS if c in rows.index}})
+    for step in steps:
+        expected = {"Liver", "MuscleSkeletal"} if step["candidate"] == "focal" else set(CONTEXTS)
+        if set(step["rows"]) != expected:
+            raise RuntimeError(f"{step['candidate']}: endpoints {sorted(step['rows'])}")
+        if step["candidate"] in ("gap_stage", "target_local") and not all(v[1] > 0 for v in step["rows"].values()):
+            raise RuntimeError(f"{step['candidate']}: expected every lower bound > 0")
+        _s9_check_range([v for row in step["rows"].values() for v in row], -1.0, 4.6, "A")
+    low, high = steps[1]["rows"]["MuscleSkeletal"][1:]
+    if not low < 0 < high:
+        raise RuntimeError("muscle focal interval expected to include zero")
+    return steps
+
+
+def _s9_stem(strata: pd.DataFrame) -> dict:
+    """Brier difference of each candidate by contiguous target stem extent; the first bin is the unpaired stratum."""
+    stem = strata[strata.stratum.eq("stem_extent")]
+    series = {}
+    for candidate in ("local", "gap_stage"):
+        values = stem[stem.candidate.eq(candidate)].set_index("level").reindex(_s9_STEM_ORDER)
+        if values.mean_brier_difference.isna().any():
+            raise RuntimeError(f"stem_extent strata for {candidate}: missing bins")
+        series[candidate] = values.mean_brier_difference.to_numpy()
+        _s9_check_range(series[candidate], -0.040, 0.011, "C")
+    unpaired = strata[(strata.stratum == "target_paired") & (strata.level == "unpaired")].set_index("candidate")
+    for candidate in ("local", "gap_stage"):
+        if unpaired.loc[candidate, "mean_brier_difference"] != series[candidate][0]:
+            raise RuntimeError("unpaired stratum differs from the 0-nt stem bin")
+    return series
+
+
+def _s9_axes(figure: plt.Figure, x0: float, y0: float, w: float, h: float, grid: str = "y") -> plt.Axes:
+    """Axes placed in inches; left and bottom spines only, light grid behind the data."""
+    axis = figure.add_axes([x0 / _s9_W, y0 / _s9_H, w / _s9_W, h / _s9_H])
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+    axis.grid(axis=grid, color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+    return axis
+
+
+def _s9_heading(figure: plt.Figure, x: float, y: float, letter: str, title: str) -> None:
+    figure.text(x / _s9_W, y / _s9_H, letter, fontsize=_s9_SIZE["letter"], fontweight="bold", ha="left",
+                va="baseline")
+    figure.text((x + 0.24) / _s9_W, y / _s9_H, title, fontsize=_s9_SIZE["title"], ha="left", va="baseline")
+
+
+def _s9_minus(value: float, fmt: str) -> str:
+    return format(value, fmt).replace("-", "−")
+
+
+def _s9_panel_a(figure: plt.Figure, steps: list[dict], top: float) -> None:
+    """One small forest plot per step, side by side; endpoint rows and the gain scale shared."""
+    x0, column_w, gap, h = 0.86, 1.42, 0.10, 1.22
+    y0 = top - h
+    rows = list(range(len(CONTEXTS)))[::-1]
+    for k, step in enumerate(steps):
+        axis = _s9_axes(figure, x0 + k * (column_w + gap), y0, column_w, h, grid="x")
+        axis.set_xlim(-1.0, 4.6)
+        axis.set_xticks([0, 2, 4])
+        axis.set_ylim(-0.6, len(CONTEXTS) - 0.4)
+        axis.axvline(0, color=COLORS["text"], lw=0.7, zorder=2)
+        for context, y in zip(CONTEXTS, rows):
+            if context not in step["rows"]:
+                continue
+            mean, low, high = step["rows"][context]
+            axis.plot([low, high], [y, y], color=_s9_TISSUE[context], lw=1.3, solid_capstyle="butt", zorder=3,
+                      gid=f"A|{step['candidate']}|{context}|interval")
+            axis.plot([mean], [y], ls="none", marker="o", ms=4.2, color=_s9_TISSUE[context], mec="white", mew=0.5,
+                      zorder=4, gid=f"A|{step['candidate']}|{context}|mean")
+        axis.set_yticks(rows, [_s9_LABELS[c] for c in CONTEXTS] if k == 0 else [])
+        axis.tick_params(axis="y", length=0, pad=3)
+        if k:
+            axis.spines["left"].set_color(COLORS["spine_secondary"])
+        center = (x0 + k * (column_w + gap) + column_w / 2) / _s9_W
+        figure.text(center, (top + 0.06) / _s9_H, step["head"], fontsize=_s9_SIZE["head"], ha="center",
+                    va="bottom", linespacing=1.15)
+        if step["candidate"] == "focal":
+            axis.text(0.60, (rows[0] + rows[1]) / 2, "liver and\nmuscle only", transform=axis.get_yaxis_transform(),
+                      fontsize=_s9_SIZE["note"], color=COLORS["text_muted"], ha="center", va="center",
+                      linespacing=1.15)
+    middle = (x0 + (len(steps) * column_w + (len(steps) - 1) * gap) / 2) / _s9_W
+    figure.text(middle, (y0 - 0.36) / _s9_H,
+                "Within-duplex AUROC gain, percentage points (95% pair-clustered interval)",
+                fontsize=_s9_SIZE["label"], ha="center", va="top")
+
+
+def _s9_panel_b(axis: plt.Axes, x, y, names: list[str]) -> None:
+    _s9_check_range(x, 45, 132, "B")
+    _s9_check_range(y, -0.024, 0.068, "B")
+    axis.plot(x, y, color=COLORS["text"], lw=1.0, marker="o", ms=3.9, mec="white", mew=0.5, zorder=3,
+              gid="B|pair_gain")
+    axis.axhline(0, color=COLORS["text"], lw=0.7, zorder=2)
+    axis.set_xlim(45, 132)
+    axis.set_xticks([60, 80, 100, 120])
+    axis.set_ylim(-0.024, 0.068)
+    ticks = [-0.02, 0.0, 0.02, 0.04, 0.06]
+    axis.set_yticks(ticks, [_s9_minus(t, ".2f") for t in ticks])
+    for xi, yi, name in zip(x, y, names):
+        up = yi >= 0
+        axis.annotate(name, (xi, yi), xytext=(0, 5.5 if up else -6), textcoords="offset points", ha="center",
+                      va="bottom" if up else "top", fontsize=_s9_SIZE["note"], color=COLORS["text_muted"])
+    axis.set_xlabel("Median eligible sites per pair", labelpad=3)
+    axis.set_ylabel("Log-loss gain from pair-first\n(>0 favors pair-first)", labelpad=3)
+
+
+def _s9_panel_c(axis: plt.Axes, stem: dict) -> None:
+    x = np.arange(len(_s9_STEM_ORDER))
+    for candidate, marks, dx in (("local", _s9_LOCAL, -0.07), ("gap_stage", _s9_SELECTED, 0.07)):
+        axis.plot(x + dx, stem[candidate], color=marks["color"], lw=0.9, marker=marks["marker"], ms=marks["ms"],
+                  mec="white", mew=0.5, zorder=3 if candidate == "local" else 4, gid=f"C|{candidate}")
+    axis.axhline(0, color=COLORS["text"], lw=0.7, zorder=2)
+    axis.set_xticks(x, _s9_STEM_LABELS)
+    axis.tick_params(axis="x", length=0, pad=4)
+    axis.set_xlim(-0.45, len(x) - 0.55)
+    axis.set_ylim(-0.040, 0.011)
+    ticks = [-0.03, -0.02, -0.01, 0.0]
+    axis.set_yticks(ticks, [_s9_minus(t, ".2f") for t in ticks])
+    axis.set_xlabel("Contiguous target stem extent (nt)", labelpad=3)
+    axis.set_ylabel("Candidate − pair-first Brier\n(<0 favors candidate)", labelpad=3)
+
+
 def supplementary_figures(output: Path, source: Path) -> None:
     # S1: internal development scores make the evaluation regime explicit.
     frames = []
@@ -2943,36 +3526,49 @@ def supplementary_figures(output: Path, source: Path) -> None:
         frames.append(frame)
     dev = pd.concat(frames, ignore_index=True)
     copy_source(dev, source, "figureS1_development_metrics.csv")
-    figure, axes = plt.subplots(1, 3, figsize=(7.0, 2.45), sharey=True)
+    figure = plt.figure(figsize=(TEXTWIDTH_IN, 2.64))
     models = ["development_reference", "pair_balanced", "local", "pair_local_ensemble"]
     labels = [
-        "Internal\nreference",
-        "Pair-first",
-        "Local\npredictor",
+        "Internal\nreference\n(original\nlabels)",
+        "Pair-first\nwhole-duplex",
+        "Aligned\nlocal",
         "Equal-weight\naverage",
     ]
-    for axis, metric in zip(axes, ["auroc", "auprc", "f1"]):
-        for j, context in enumerate(["MuscleSkeletal", "Liver"]):
-            subset = dev[dev.context == context].set_index("model").loc[models]
-            axis.plot(
-                np.arange(4),
-                subset[metric],
-                marker="o",
-                color=COLORS["amber"] if j == 0 else COLORS["teal"],
-                alpha=1 if j == 0 else 0.8,
-                label=CONTEXT_LABELS[context],
-            )
-        axis.set_xticks(range(4), labels, rotation=30, ha="right")
-        axis.set_title(metric.upper())
-        clean_axis(axis, "y")
-    axes[0].set_ylabel("Pair-disjoint development OOF")
-    axes[-1].legend(frameon=False)
-    figure.suptitle(
-        "Development comparisons use an identical-fold internal reference",
-        fontweight="bold",
-        fontsize=10,
-    )
-    figure.tight_layout()
+    metrics = [("auroc", "AUROC"), ("auprc", "AUPRC"), ("f1", "F1")]
+    # Each tissue is coded by colour and marker shape and labelled at the line ends of the last panel.
+    tissues = [
+        ("Liver", "Liver", COLORS["tissue_liver"], "^", 5.0),
+        ("MuscleSkeletal", "Skeletal\nmuscle", COLORS["tissue_muscle"], "o", 4.4),
+    ]
+    series = {
+        (tissue, metric): dev[dev.context == tissue].set_index("model").loc[models, metric].to_numpy(dtype=float)
+        for tissue, *_ in tissues
+        for metric, _ in metrics
+    }
+    values = [value for scores in series.values() for value in scores]
+    axes = _s1_axes_row(figure, len(metrics), left=0.62, right=0.50, bottom=0.58, top=0.34, gap=0.20)
+    for k, (axis, (metric, title)) in enumerate(zip(axes, metrics)):
+        _s1_data_axes(axis)
+        for tissue, _, color, marker, size in tissues:
+            axis.plot(range(len(models)), series[(tissue, metric)], color=color, lw=1.3, marker=marker, ms=size,
+                      mec="white", mew=0.6, zorder=3, gid=f"S1|{tissue}|{metric}")
+        axis.set_ylim(min(values) - 0.012, max(values) + 0.012)
+        axis.set_yticks([0.80, 0.85, 0.90])
+        axis.set_xlim(-0.32, len(models) - 0.68)
+        axis.set_xticks(range(len(models)))
+        axis.set_xticklabels(labels, fontsize=6.4, linespacing=1.05)
+        axis.tick_params(axis="x", length=0, pad=4)
+        axis.tick_params(axis="y", labelsize=6.9, labelleft=(k == 0))
+        _s1_panel_heading(figure, axis, "ABC"[k], title)
+    axes[0].set_ylabel("Score on development pairs\nleft out of training", fontsize=7.2, color=COLORS["text"],
+                       labelpad=5)
+    # Line-end labels in the tissue colour, darkened to 4.5:1 contrast on white.
+    for tissue, label, color, _, _ in tissues:
+        above = tissue == "Liver"
+        axes[-1].annotate(label, (len(models) - 1, series[(tissue, metrics[-1][0])][-1]),
+                          xytext=(7, 1.2 if above else 3.6), textcoords="offset points", ha="left",
+                          va="center" if above else "top", fontsize=7.2, linespacing=1.0, annotation_clip=False,
+                          color=_readable(color, "#FFFFFF", 4.5))
     save(figure, output, "figureS1_development_regime")
 
     # S2: negative biological feature formulations and matched controls.
@@ -3024,48 +3620,7 @@ def supplementary_figures(output: Path, source: Path) -> None:
             )
     negative = pd.DataFrame(selected)
     copy_source(negative, source, "figureS2_biological_features_ci.csv")
-    figure, axis = plt.subplots(figsize=(7.0, 3.7))
-    feature_order = [spec[0] for spec in specs][::-1]
-    y = np.arange(len(feature_order))
-    for offset, metric in zip([-0.16, 0, 0.16], ["auroc", "auprc", "f1"]):
-        subset = (
-            negative[negative.metric == metric].set_index("feature").loc[feature_order]
-        )
-        axis.errorbar(
-            100 * subset["median"],
-            y + offset,
-            xerr=np.vstack(
-                [
-                    100 * (subset["median"] - subset["lower"]),
-                    100 * (subset["upper"] - subset["median"]),
-                ]
-            ),
-            fmt="o",
-            ms=4,
-            capsize=2,
-            color={
-                "auroc": COLORS["blue"],
-                "auprc": COLORS["teal"],
-                "f1": COLORS["green"],
-            }[metric],
-            label=metric.upper(),
-        )
-    axis.axvline(0, color=COLORS["ink"], lw=0.7)
-    axis.set_xlabel("Candidate − same-fold reference (percentage points)")
-    axis.set_yticks(y, feature_order)
-    axis.legend(
-        frameon=False,
-        ncol=3,
-        loc="upper center",
-        bbox_to_anchor=(0.68, -0.18),
-    )
-    clean_axis(axis)
-    figure.suptitle(
-        "Exploratory screens of contextual annotations",
-        fontweight="bold",
-        fontsize=10,
-    )
-    figure.tight_layout(rect=(0, 0.08, 1, 0.95))
+    figure = _s2_feature_controls(negative, [spec[0] for spec in specs])
     save(figure, output, "figureS2_biological_feature_controls")
 
     # S3: natural-prevalence robustness.
@@ -3079,7 +3634,7 @@ def supplementary_figures(output: Path, source: Path) -> None:
         natural_frames.append(frame)
     natural = pd.concat(natural_frames, ignore_index=True)
     copy_source(natural, source, "figureS3_natural_prevalence_metrics.csv")
-    figure, axes = plt.subplots(1, 2, figsize=(7.0, 2.7))
+    # Tissues stacked; each step's AUPRC and F1 as connected marks, with each metric's chance level.
     model_order = [
         "development_reference",
         "pair_balanced",
@@ -3088,25 +3643,109 @@ def supplementary_figures(output: Path, source: Path) -> None:
         "gap_stage",
     ]
     model_labels = [
-        "Internal ref.",
-        "Pair-first",
-        "Local predictor",
-        "Equal-weight average",
-        "Selected predictor",
+        "Internal reference\n(original labels)",
+        "Pair-first\nwhole-duplex",
+        "Aligned\nlocal",
+        "Equal-weight\naverage",
+        "Selected\npredictor",
     ]
-    for axis, context in zip(axes, ["MuscleSkeletal", "Liver"]):
-        subset = natural[natural.context == context].set_index("model").loc[model_order]
-        x = np.arange(len(model_order))
-        axis.bar(
-            x - 0.17, subset.auprc, width=0.34, color=COLORS["teal"], label="AUPRC"
+    # metric, printed name, colour, marker, marker size, chance-line dash, chance-line label
+    natural_metrics = [
+        ("auprc", "AUPRC", COLORS["metric_auprc"], "s", 5.6, (0, (4.0, 2.4)), "random ranking"),
+        ("f1", "F1", COLORS["metric_f1"], "D", 6.0, (0, (1.0, 1.8)), "flag every site"),
+    ]
+    natural_ticks = {"MuscleSkeletal": [0.0, 0.1, 0.2, 0.3, 0.4, 0.5], "Liver": [0.0, 0.2, 0.4, 0.6, 0.8]}
+    width, height = TEXTWIDTH_IN, 3.95
+    left, right, top, bottom, gap = 0.62, 0.98, 0.30, 0.42, 0.40
+    panel_height = (height - top - bottom - gap) / 2
+    figure = plt.figure(figsize=(width, height))
+    axes = [
+        figure.add_axes(
+            [
+                left / width,
+                (height - top - (i + 1) * panel_height - i * gap) / height,
+                (width - left - right) / width,
+                panel_height / height,
+            ]
         )
-        axis.bar(x + 0.17, subset.f1, width=0.34, color=COLORS["green"], label="F1")
-        axis.set_xticks(x, model_labels, rotation=18, ha="right")
-        axis.set_title(CONTEXT_LABELS[context], fontweight="bold")
-        axis.set_ylabel("Natural-prevalence performance")
-        clean_axis(axis, "y")
-    axes[-1].legend(frameon=False)
-    figure.tight_layout()
+        for i in range(2)
+    ]
+    x = np.arange(len(model_order))
+    for k, (axis, context) in enumerate(zip(axes, ["MuscleSkeletal", "Liver"])):
+        subset = natural[natural.context == context].set_index("model").loc[model_order]
+        positives, total = subset.tp + subset.fn, subset.n
+        if positives.nunique() != 1 or total.nunique() != 1:
+            raise RuntimeError(f"{context}: edited-site or site counts differ between models")
+        # Chance levels: AUPRC of a random ranking = edited share p; F1 when every site is called edited = 2p/(1+p).
+        share = float(positives.iloc[0] / total.iloc[0])
+        chance = {"auprc": share, "f1": 2 * share / (1 + share)}
+        ticks = natural_ticks[context]
+        _s3_data_axes(axis)
+        axis.set_xlim(-0.35, len(model_order) - 0.65)
+        axis.set_ylim(0, ticks[-1] + 0.6 * (ticks[1] - ticks[0]))
+        drawn_values = subset[[metric for metric, *_ in natural_metrics]].to_numpy(dtype=float)
+        if drawn_values.min() < 0 or drawn_values.max() > axis.get_ylim()[1]:
+            raise RuntimeError(f"{context}: a value falls outside the fixed y-range")
+        axis.set_yticks(ticks)
+        axis.set_yticklabels([f"{value:.1f}" for value in ticks])
+        axis.tick_params(axis="y", labelsize=7.0)
+        axis.set_xticks(x)
+        axis.set_xticklabels(model_labels if k == 1 else [], fontsize=7.0, linespacing=1.1)
+        axis.tick_params(axis="x", length=2.5, pad=3)
+        axis.set_ylabel(
+            "Natural-prevalence\nperformance (development)",
+            fontsize=7.2,
+            color=COLORS["text"],
+            linespacing=1.1,
+            labelpad=5,
+        )
+        labels = []  # value, text, colour, size
+        for metric, name, color, marker, size, dash, chance_label in natural_metrics:
+            values = subset[metric].to_numpy(dtype=float)
+            axis.axhline(chance[metric], color=color, lw=1.1, ls=dash, zorder=2, gid=f"chance_{context}_{metric}")
+            axis.plot(
+                x,
+                values,
+                color=color,
+                marker=marker,
+                ms=size,
+                lw=1.4,
+                mec="white",
+                mew=0.6,
+                zorder=3,
+                gid=f"series_{context}_{metric}",
+                clip_on=False,
+            )
+            labels.append((values[-1], name, color, 7.2))
+            labels.append((chance[metric], chance_label, color, 6.6))
+        # Direct labels in the right margin, pushed apart where they would touch.
+        y0, y1 = axis.get_ylim()
+        label_in = _s3_spread([(value - y0) / (y1 - y0) * panel_height for value, *_ in labels], 0.115)
+        for (_, text, color, size), y_in in zip(labels, label_in):
+            axis.annotate(
+                text,
+                xy=(1.0, y_in / panel_height),
+                xycoords="axes fraction",
+                xytext=(7, 0),
+                textcoords="offset points",
+                ha="left",
+                va="center",
+                fontsize=size,
+                color=color,
+            )
+        y_head = (height - top - k * (panel_height + gap) + 0.10) / height
+        figure.text(
+            0.04 / width, y_head, "AB"[k], fontsize=11, fontweight="bold", color=COLORS["text"], va="bottom", ha="left"
+        )
+        figure.text(
+            (0.04 + 0.24) / width,
+            y_head,
+            f"{CONTEXT_LABELS[context]}  ·  {100 * share:.1f}% of sites edited",
+            fontsize=8.8,
+            color=COLORS["text"],
+            va="bottom",
+            ha="left",
+        )
     save(figure, output, "figureS3_natural_prevalence")
 
     # S4: unified comparison (preregistered decision rules).
@@ -3126,94 +3765,169 @@ def supplementary_figures(output: Path, source: Path) -> None:
     order = ["auroc", "auprc", "f1", "precision", "recall", "specificity", "brier"]
     shown["order"] = shown.metric.map({x: i for i, x in enumerate(order)})
     shown = shown.sort_values("order", ascending=False)
-    figure, axis = plt.subplots(figsize=(5.7, 3.0))
-    y = np.arange(len(shown))
-    # Red only when the whole 95% interval is on the adverse side; gray when it includes zero.
-    colors = [
-        COLORS["red"]
-        if (row.metric != "brier" and row["upper"] < 0)
-        or (row.metric == "brier" and row["lower"] > 0)
-        else COLORS["gray"]
-        for _, row in shown.iterrows()
-    ]
-    for i, (_, row) in enumerate(shown.iterrows()):
+    # Rows top to bottom in `order`; Brier (lower is better) sits below a small gap as its own group.
+    metric_rows = shown.set_index("metric").loc[order]
+    metric_y = [i if metric != "brier" else i + 0.8 for i, metric in enumerate(metric_rows.index)]
+    first_y = [y for y, metric in zip(metric_y, metric_rows.index) if metric != "brier"]
+    brier_y = [y for y, metric in zip(metric_y, metric_rows.index) if metric == "brier"]
+    print_width, print_height = 0.84 * TEXTWIDTH_IN, 3.0  # printed at 0.84 of the text width
+    margin_left, margin_right, margin_bottom, margin_top = 1.0, 0.1, 0.42, 0.2
+    figure = plt.figure(figsize=(print_width, print_height))
+    axis = figure.add_axes(
+        [
+            margin_left / print_width,
+            margin_bottom / print_height,
+            (print_width - margin_left - margin_right) / print_width,
+            (print_height - margin_bottom - margin_top) / print_height,
+        ]
+    )
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+    axis.grid(axis="x", color=COLORS["grid"], lw=0.8)
+    axis.set_axisbelow(True)
+    axis.set_xlim(-4.6, 2.7)
+    axis.set_xticks([-4, -3, -2, -1, 0, 1, 2])
+    axis.tick_params(axis="x", labelsize=7.0)
+    axis.tick_params(axis="y", length=0, pad=5, labelsize=7.4)
+    axis.axvline(0, color=COLORS["text"], lw=0.8, zorder=2)
+    axis.set_xlabel(
+        "Unified − equal-weight average (percentage points)", fontsize=7.6, color=COLORS["text"], labelpad=3
+    )
+    # Red, filled: the whole 95% interval on the worse side; green, filled: on the better side;
+    # gray, hollow: the interval includes zero.
+    for (metric, row), row_y in zip(metric_rows.iterrows(), metric_y):
+        worse = row["lower"] > 0 if metric == "brier" else row["upper"] < 0
+        better = row["upper"] < 0 if metric == "brier" else row["lower"] > 0
+        color = COLORS["red"] if worse else COLORS["green"] if better else COLORS["model_adaredit"]
+        hollow = not (worse or better)
         axis.errorbar(
             100 * row["median"],
-            i,
-            xerr=np.array(
-                [
-                    [100 * (row["median"] - row["lower"])],
-                    [100 * (row["upper"] - row["median"])],
-                ]
-            ),
+            row_y,
+            xerr=[[100 * row["median"] - 100 * row["lower"]], [100 * row["upper"] - 100 * row["median"]]],
             fmt="o",
-            color=colors[i],
-            capsize=2.2,
+            ms=5.4,
+            color=color,
+            mfc="white" if hollow else color,
+            mec=color,
+            mew=1.2 if hollow else 0.6,
+            elinewidth=1.3,
+            capsize=1.8,
+            capthick=1.0,
+            zorder=3,
+            label=metric,
         )
-    axis.axvline(0, color=COLORS["ink"], lw=0.8)
     axis.set_yticks(
-        y,
+        metric_y,
         [
-            "Brier (increase)" if x == "brier" else {"auroc": "AUROC", "auprc": "AUPRC", "f1": "F1",
-                                                    "precision": "Precision", "recall": "Recall",
-                                                    "specificity": "Specificity"}.get(x, x.upper())
-            for x in shown.metric
+            {"auroc": "AUROC", "auprc": "AUPRC", "f1": "F1", "precision": "Precision", "recall": "Recall",
+             "specificity": "Specificity", "brier": "Brier (increase)"}[metric]
+            for metric in metric_rows.index
         ],
     )
-    axis.set_xlabel("Unified − two-model combination (percentage points)")
-    axis.set_title(
-        "Unified model did not surpass the two-model combination",
-        loc="left",
-        fontweight="bold",
+    axis.set_ylim(max(brier_y) + 0.55, min(first_y) - 0.95)
+    _s4_direction_cue(axis, min(first_y) - 0.62, "worse", "better")
+    _s4_direction_cue(axis, min(brier_y) - 0.6, "better", "worse")
+    figure.text(
+        margin_left / print_width,
+        (print_height - 0.06) / print_height,
+        "Muscle development OOF",
+        ha="left",
+        va="top",
+        fontsize=6.8,
+        color=COLORS["text_muted"],
     )
-    clean_axis(axis)
-    figure.tight_layout()
     save(figure, output, "figureS4_unified_negative_result")
 
     # S5: canonical ROC and PR curves from saved curve source table.
     curves = sources.read_csv(ROOT / "figures/final/source_tables/final_roc_pr_curves.csv")
     copy_source(curves, source, "figureS5_locked_roc_pr_curves.csv")
-    figure, axes = plt.subplots(2, 5, figsize=(7.0, 3.1), sharex="row", sharey="row")
-    for column, context in enumerate(CONTEXTS):
-        for row_index, curve in enumerate(["ROC", "PR"]):
+    # Zoomed windows, one per row and the same for all five endpoints.
+    windows = {
+        "ROC": dict(x=(0.0, 0.3), y=(0.0, 1.0), xticks=[0.0, 0.1, 0.2, 0.3], yticks=[0.0, 0.5, 1.0]),
+        "PR": dict(x=(0.0, 1.0), y=(0.5, 1.0), xticks=[0.0, 0.5, 1.0], yticks=[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]),
+    }
+    # The windows hide no part of a PR curve, and every ROC curve is already high where its window ends.
+    if curves.loc[curves.curve == "PR", "y"].min() < windows["PR"]["y"][0]:
+        raise RuntimeError("figureS5: a precision value lies below the shown window")
+    for (context, model), values in curves[curves.curve == "ROC"].groupby(["context", "model"]):
+        if values.y[values.x <= windows["ROC"]["x"][1]].max() < 0.85:
+            raise RuntimeError(f"figureS5: {context} {model} ROC is still low at the window edge")
+    axis_names = {
+        "ROC": ("False-positive rate\n(0–0.3 shown)", "True-positive rate"),
+        "PR": ("Recall", "Precision\n(0.5–1.0 shown)"),
+    }
+    series = [  # AdarEdit drawn under the selected predictor
+        (sources.TEST_CURVE_BASELINE, "AdarEdit", COLORS["model_adaredit"], (0, (3.2, 1.8)), 1.25, 2),
+        (sources.TEST_CANDIDATE, "Selected predictor", COLORS["green"], "-", 1.4, 3),
+    ]
+    width, height = TEXTWIDTH_IN, 3.45
+    left, right, top, bottom, gap_x, gap_y = 0.56, 0.10, 0.40, 0.44, 0.30, 0.62
+    panel_w = (width - left - right - 4 * gap_x) / 5
+    panel_h = (height - bottom - top - gap_y) / 2
+    figure = plt.figure(figsize=(width, height))
+    axes = np.array([
+        [
+            figure.add_axes([
+                (left + column * (panel_w + gap_x)) / width,
+                (height - top - (row_index + 1) * panel_h - row_index * gap_y) / height,
+                panel_w / width,
+                panel_h / height,
+            ])
+            for column in range(5)
+        ]
+        for row_index in range(2)
+    ])
+    for row_index, curve in enumerate(["ROC", "PR"]):
+        window = windows[curve]
+        for column, context in enumerate(CONTEXTS):
             axis = axes[row_index, column]
             subset = curves[(curves.context == context) & (curves.curve == curve)]
-            for model, color, style in [
-                (sources.TEST_CURVE_BASELINE, COLORS["gray"], "--"),
-                (sources.TEST_CANDIDATE, COLORS["green"], "-"),
-            ]:
+            for model, _, color, style, lw, zorder in series:
                 values = subset[subset.model == model]
-                axis.plot(values.x, values.y, color=color, linestyle=style, lw=1.1)
-            if curve == "ROC":
-                axis.plot([0, 1], [0, 1], color="#BBBBBB", lw=0.5, linestyle=":")
-            axis.set_xlim(0, 1)
-            axis.set_ylim(0, 1)
-            clean_axis(axis, None)
+                axis.plot(values.x.to_numpy(), values.y.to_numpy(), color=color, ls=style, lw=lw, zorder=zorder,
+                          solid_capstyle="butt", solid_joinstyle="miter")
+            if curve == "ROC":  # chance line, clipped to the window
+                axis.plot([0, window["x"][1]], [0, window["x"][1]], color=COLORS["roc_chance"], lw=0.6,
+                          ls=(0, (1, 1.5)), zorder=1)
+            axis.set_xlim(*window["x"])
+            axis.set_ylim(*window["y"])
+            axis.set_xticks(window["xticks"])
+            axis.set_yticks(window["yticks"])
+            axis.spines[["top", "right"]].set_visible(False)
+            for side in ("left", "bottom"):
+                axis.spines[side].set_color(COLORS["text"])
+                axis.spines[side].set_linewidth(0.7)
+            axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+            axis.grid(axis="y", color=COLORS["grid"], lw=0.8)
+            axis.set_axisbelow(True)
+            axis.tick_params(labelsize=6.6, length=2.5, pad=2)
+            if column > 0:
+                axis.tick_params(labelleft=False)
+            axis.set_xlabel(axis_names[curve][0], fontsize=7.0, color=COLORS["text"], labelpad=2, linespacing=1.15)
             if row_index == 0:
-                axis.set_title(CONTEXT_LABELS[context], fontsize=7.5, fontweight="bold")
-            if column == 0:
-                axis.set_ylabel("TPR" if curve == "ROC" else "Precision")
-            if row_index == 1:
-                axis.set_xlabel("Recall")
-            elif row_index == 0:
-                axis.set_xlabel("FPR")
+                axis.set_title(CONTEXT_LABELS[context], fontsize=7.6, color=COLORS["text"], pad=4)
+        axes[row_index, 0].set_ylabel(axis_names[curve][1], fontsize=7.0, color=COLORS["text"], labelpad=3,
+                                      linespacing=1.15)
+    # Key above the panels (selected predictor first), test status at the right of the same line.
     figure.legend(
-        [
-            plt.Line2D([0], [0], color=COLORS["gray"], linestyle="--"),
-            plt.Line2D([0], [0], color=COLORS["green"]),
-        ],
-        ["AdarEdit", "Selected predictor"],
-        frameon=False,
+        [plt.Line2D([], [], color=color, ls=style, lw=lw + 0.1) for _, _, color, style, lw, _ in series[::-1]],
+        [label for _, label, *_ in series[::-1]],
+        loc="upper left",
+        bbox_to_anchor=(left / width, 1 - 0.05 / height),
         ncol=2,
-        loc="lower center",
-        bbox_to_anchor=(0.5, -0.03),
+        frameon=False,
+        fontsize=7.1,
+        handlelength=2.4,
+        handletextpad=0.5,
+        columnspacing=1.8,
+        borderaxespad=0,
+        borderpad=0,
     )
-    figure.suptitle(
-        "Canonical held-out ROC and precision–recall curves",
-        fontsize=10,
-        fontweight="bold",
-    )
-    figure.tight_layout(rect=(0, 0.06, 1, 0.95))
+    figure.text(1 - right / width, 1 - 0.05 / height, "Held-out test", ha="right", va="top", fontsize=6.9,
+                color=COLORS["text_muted"])
     save(figure, output, "figureS5_locked_curves")
 
     # S6: final calibration.
@@ -3221,44 +3935,113 @@ def supplementary_figures(output: Path, source: Path) -> None:
         ROOT / "figures/final/source_tables/final_calibration.csv"
     )
     copy_source(calibration, source, "figureS6_locked_calibration.csv")
-    figure, axes = plt.subplots(1, 5, figsize=(7.0, 2.05), sharex=True, sharey=True)
-    for axis, context in zip(axes, CONTEXTS):
+    # Deviation form: observed fraction minus mean predicted probability in each bin; zero = perfectly calibrated.
+    calibration_models = {
+        # key, label, colour, marker face, line style, line width, z-order
+        sources.TEST_CURVE_BASELINE: (
+            "adaredit", "AdarEdit", COLORS["model_adaredit"], "white", (0, (3.2, 1.6)), 0.9, 3
+        ),
+        sources.TEST_CANDIDATE: ("selected", "Selected predictor", COLORS["green"], COLORS["green"], "-", 1.1, 4),
+    }
+    calibration_bins = calibration.groupby(["context", "model"]).size()
+    if (
+        set(calibration.model) != set(calibration_models)
+        or set(calibration.context) != set(CONTEXTS)
+        or len(calibration_bins) != 2 * len(CONTEXTS)
+        or not (calibration_bins == 10).all()
+    ):
+        raise RuntimeError("figureS6: expected 10 bins per model in each endpoint")
+    deviation_window = 0.15
+    if (calibration.observed_fraction - calibration.mean_predicted_probability).abs().max() >= deviation_window:
+        raise RuntimeError("figureS6: a bin lies outside the deviation axis")
+    page_width, page_height = TEXTWIDTH_IN, 2.15
+    left, right, bottom, panel_height, gap = 0.66, 0.06, 0.70, 1.02, 0.17
+    panel_width = (page_width - left - right - 4 * gap) / 5
+    figure = plt.figure(figsize=(page_width, page_height))
+    axes = []
+    for index, context in enumerate(CONTEXTS):
+        axis = figure.add_axes(
+            [
+                (left + index * (panel_width + gap)) / page_width,
+                bottom / page_height,
+                panel_width / page_width,
+                panel_height / page_height,
+            ]
+        )
+        axis.axhline(0, color=COLORS["text"], lw=0.8, zorder=2)  # perfectly calibrated
         subset = calibration[calibration.context == context]
-        for model, color, style in [
-            (sources.TEST_CURVE_BASELINE, COLORS["gray"], "--"),
-            (sources.TEST_CANDIDATE, COLORS["green"], "-"),
-        ]:
-            values = subset[subset.model == model]
+        for model, (key, _, color, face, line_style, line_width, z_order) in calibration_models.items():
+            values = subset[subset.model == model].sort_values("mean_predicted_probability")
             axis.plot(
-                values.mean_predicted_probability,
-                values.observed_fraction,
+                values.mean_predicted_probability.to_numpy(),
+                (values.observed_fraction - values.mean_predicted_probability).to_numpy(),
                 color=color,
-                linestyle=style,
+                ls=line_style,
+                lw=line_width,
                 marker="o",
-                ms=2,
-                lw=0.9,
+                ms=3.0,
+                mfc=face,
+                mec=color,
+                mew=0.9,
+                zorder=z_order,
+                gid=f"{context}|{key}|deviation",
             )
-        axis.plot([0, 1], [0, 1], color="#BBBBBB", lw=0.5, linestyle=":")
-        axis.set_title(CONTEXT_LABELS[context], fontsize=7.3)
-        axis.set_xlim(0, 1)
-        axis.set_ylim(0, 1)
-        clean_axis(axis, None)
-    axes[0].set_ylabel("Observed")
-    for axis in axes:
-        axis.set_xlabel("Predicted")
-    figure.suptitle("Canonical held-out calibration", fontsize=9.5, fontweight="bold")
-    figure.legend(
-        [
-            plt.Line2D([0], [0], color=COLORS["gray"], linestyle="--"),
-            plt.Line2D([0], [0], color=COLORS["green"]),
-        ],
-        ["AdarEdit", "Selected predictor"],
-        frameon=False,
-        ncol=2,
-        loc="lower center",
-        fontsize=7,
+        axis.set_xlim(-0.03, 1.03)
+        axis.set_xticks([0, 0.5, 1], ["0.0", "0.5", "1.0"])
+        axis.set_ylim(-deviation_window, deviation_window)
+        axis.set_yticks([-0.1, 0, 0.1], ["−0.1", "0.0", "+0.1"] if index == 0 else [])
+        _s6_data_axes(axis)
+        axis.set_title(CONTEXT_LABELS[context], pad=4, fontsize=7.6, fontweight="normal", color=COLORS["text"])
+        axes.append(axis)
+    axes[0].set_ylabel("Observed fraction − predicted", labelpad=2, fontsize=7.3, color=COLORS["text"])
+    x0, x1 = axes[0].get_position().x0, axes[-1].get_position().x1
+    middle = (x0 + x1) / 2
+    figure.text(
+        middle,
+        0.40 / page_height,
+        "Predicted probability (mean of each bin)",
+        ha="center",
+        va="center",
+        fontsize=7.3,
+        color=COLORS["text"],
     )
-    figure.tight_layout(rect=(0, 0.16, 1, 0.92))
+    handles = [
+        plt.Line2D([], [], color=color, ls=line_style, lw=line_width, marker="o", ms=3.4, mfc=face, mec=color, mew=0.9)
+        for _, _, color, face, line_style, line_width, _ in calibration_models.values()
+    ]
+    handles.append(plt.Line2D([], [], color=COLORS["text"], lw=0.8))
+    figure.legend(
+        handles,
+        [label for _, label, *_ in calibration_models.values()] + ["Observed = predicted"],
+        loc="center",
+        bbox_to_anchor=(middle, 0.13 / page_height),
+        ncol=3,
+        handlelength=2.8,
+        columnspacing=2.4,
+        borderaxespad=0,
+        labelspacing=0.9,
+        frameon=False,
+        fontsize=6.8,
+        labelcolor=COLORS["text"],
+    )
+    figure.text(
+        0.04 / page_width,
+        (page_height - 0.10) / page_height,
+        "Canonical held-out test",
+        fontsize=6.6,
+        color=COLORS["text_muted"],
+        ha="left",
+        va="center",
+    )
+    figure.text(
+        x1,
+        (page_height - 0.10) / page_height,
+        "Above the line: more high-editing sites than predicted; below: fewer",
+        fontsize=6.6,
+        color=COLORS["text_muted"],
+        ha="right",
+        va="center",
+    )
     save(figure, output, "figureS6_locked_calibration")
 
     # S7: tissue-dependent site changes over stable substrate rankings.
@@ -3290,197 +4073,26 @@ def supplementary_figures(output: Path, source: Path) -> None:
         "figureS7_editing_range_survival.csv",
     )
 
-    figure = plt.figure(figsize=(7.0, 5.0))
-    grid = figure.add_gridspec(
-        2,
-        2,
-        height_ratios=[1.0, 1.1],
-        width_ratios=[1.05, 0.95],
-        hspace=0.56,
-        wspace=0.42,
-    )
-    ax_a = figure.add_subplot(grid[0, 0])
-    ax_b = figure.add_subplot(grid[0, 1])
-    ax_c = figure.add_subplot(grid[1, :])
-
-    ordered_range = np.sort(variation.editing_index_range.to_numpy(dtype=float))
-    survival = 100 * (1 - np.arange(len(ordered_range)) / len(ordered_range))
-    ax_a.plot(ordered_range, survival, color=COLORS["purple"], lw=1.7)
-    for threshold in (1, 5, 10, 15):
-        fraction = 100 * variation.editing_index_range.ge(threshold).mean()
-        ax_a.scatter(threshold, fraction, s=24, color=COLORS["purple"], zorder=3)
-        ax_a.text(
-            threshold + 0.8,
-            fraction + 1.5,
-            f"{fraction:.1f}%",
-            fontsize=6.7,
-            color=COLORS["purple"],
-            va="bottom",
-        )
-    ax_a.set_xlim(0, 50)
-    ax_a.set_ylim(0, 102)
-    ax_a.set_xlabel("Within-site EditingIndex range (percentage points)")
-    ax_a.set_ylabel("Sites at or above range (%)")
-    ax_a.set_title(
-        "Editing differs at matched sites",
-        loc="left",
-        fontweight="bold",
-    )
-    ax_a.text(
-        0.99,
-        0.95,
-        f"{len(variation):,} sites observed in all four tissues",
-        transform=ax_a.transAxes,
+    figure = plt.figure(figsize=(TEXTWIDTH_IN, _s8_height))
+    ax_a = _s8_axes(figure, *_s8_rects["A"])
+    _s8_panel_a(ax_a, variation.editing_index_range.to_numpy(dtype=float))
+    ax_b = _s8_axes(figure, *_s8_rects["B"])
+    _s8_panel_b(figure, ax_b, switches)
+    ax_c = _s8_axes(figure, *_s8_rects["C"])
+    _s8_panel_c(figure, ax_c, stability)
+    _s8_heading(figure, ax_a, "A")
+    _s8_heading(figure, ax_b, "B")
+    status_y = _s8_heading(figure, ax_c, "C")
+    figure.text(
+        (_s8_rects["C"][0] + _s8_rects["C"][2]) / TEXTWIDTH_IN,
+        status_y / _s8_height,
+        _s8_status,
         ha="right",
-        va="top",
-        fontsize=6.6,
-        color=COLORS["gray"],
+        va="baseline",
+        fontsize=_s8_type["status"],
+        color=COLORS["text_muted"],
+        bbox=dict(boxstyle="round,pad=0.3,rounding_size=0.3", fc=COLORS["band_development"], ec="none"),
     )
-    panel_label(ax_a, "A")
-    clean_axis(ax_a, "both")
-
-    tissues = ["Artery", "Brain", "Liver", "MuscleSkeletal"]
-    tissue_labels = ["Artery", "Brain", "Liver", "Skeletal\nmuscle"]
-    matrix = np.full((4, 4), np.nan)
-    counts = np.zeros((4, 4), dtype=int)
-    for row in switches.itertuples(index=False):
-        i = tissues.index(row.edited_tissue)
-        j = tissues.index(row.nonedited_tissue)
-        matrix[i, j] = row.strict_switch_per_10000_shared
-        counts[i, j] = row.strict_switch_sites
-    matrix_max = float(np.nanmax(matrix))
-    switch_norm = Normalize(vmin=0, vmax=matrix_max)
-    switch_cmap = plt.get_cmap("YlOrRd")
-    ax_b.set_xlim(-0.5, 3.5)
-    ax_b.set_ylim(3.5, -0.5)
-    for i in range(4):
-        for j in range(4):
-            facecolor = (
-                "#F1F3F4"
-                if i == j or np.isnan(matrix[i, j])
-                else switch_cmap(switch_norm(matrix[i, j]))
-            )
-            ax_b.add_patch(
-                plt.Rectangle(
-                    (j - 0.5, i - 0.5),
-                    1,
-                    1,
-                    facecolor=facecolor,
-                    edgecolor="white",
-                    lw=1,
-                )
-            )
-            if i == j:
-                continue
-            color = "white" if matrix[i, j] > 0.48 * matrix_max else COLORS["ink"]
-            ax_b.text(
-                j,
-                i,
-                f"{counts[i, j]:,}\n({matrix[i, j]:.1f})",
-                ha="center",
-                va="center",
-                fontsize=6.2,
-                color=color,
-                linespacing=1.0,
-            )
-    ax_b.set_xticks(range(4), tissue_labels)
-    ax_b.set_yticks(range(4), tissue_labels)
-    ax_b.set_xlabel("Nonedited tissue (<1%)")
-    ax_b.set_ylabel("Edited tissue (≥15%)")
-    ax_b.set_title(
-        "Strict state switches are asymmetric", loc="left", fontweight="bold"
-    )
-    color_axis = ax_b.inset_axes([1.055, 0.0, 0.042, 1.0])
-    color_steps = np.linspace(0, matrix_max, 49)
-    for lower, upper in itertools.pairwise(color_steps):
-        color_axis.add_patch(
-            plt.Rectangle(
-                (0, lower),
-                1,
-                upper - lower,
-                facecolor=switch_cmap(switch_norm((lower + upper) / 2)),
-                edgecolor="none",
-            )
-        )
-    color_axis.set_xlim(0, 1)
-    color_axis.set_ylim(0, matrix_max)
-    color_axis.set_xticks([])
-    color_axis.yaxis.tick_right()
-    color_axis.yaxis.set_label_position("right")
-    color_axis.set_ylabel("Switches per 10,000 shared sites", fontsize=6.8)
-    color_axis.tick_params(axis="y", labelsize=6.4, width=0.6, length=2.5)
-    color_axis.spines[["top", "bottom", "left"]].set_visible(False)
-    color_axis.spines["right"].set_linewidth(0.6)
-    panel_label(ax_b, "B")
-
-    pairs = [
-        ("Artery", "Brain"),
-        ("Artery", "Liver"),
-        ("Artery", "MuscleSkeletal"),
-        ("Brain", "Liver"),
-        ("Brain", "MuscleSkeletal"),
-        ("Liver", "MuscleSkeletal"),
-    ]
-    pair_labels = [
-        "Artery–Brain",
-        "Artery–Liver",
-        "Artery–Muscle",
-        "Brain–Liver",
-        "Brain–Muscle",
-        "Liver–Muscle",
-    ]
-    y = np.arange(len(pairs))[::-1]
-    metric_specs = [
-        ("mean_editing_spearman", "Mean EditingIndex", COLORS["blue"], 0.11),
-        ("high_fraction_spearman", "High-editing fraction", COLORS["teal"], -0.11),
-    ]
-    for metric, label, color, offset in metric_specs:
-        ordered = []
-        for first, second in pairs:
-            row = stability[
-                stability.first_tissue.eq(first)
-                & stability.second_tissue.eq(second)
-                & stability.metric.eq(metric)
-            ]
-            if len(row) != 1:
-                raise RuntimeError(
-                    f"missing pair-stability row: {first}, {second}, {metric}"
-                )
-            ordered.append(row.iloc[0])
-        values = pd.DataFrame(ordered)
-        ax_c.errorbar(
-            values.spearman,
-            y + offset,
-            xerr=np.vstack(
-                [values.spearman - values.lower, values.upper - values.spearman]
-            ),
-            fmt="o",
-            ms=4.2,
-            capsize=2,
-            color=color,
-            label=label,
-        )
-    ax_c.set_yticks(y, pair_labels)
-    ax_c.set_xlim(0.5, 1.0)
-    ax_c.axvline(0, color=COLORS["ink"], lw=0.6)
-    ax_c.set_xlabel(
-        "Spearman correlation across Alu pairs (95% pair-bootstrap interval)"
-    )
-    ax_c.set_title(
-        "Substrate rankings remain correlated across tissues on identical site sets",
-        loc="left",
-        fontweight="bold",
-    )
-    ax_c.legend(frameon=False, ncol=2, loc="upper left")
-    panel_label(ax_c, "C")
-    clean_axis(ax_c)
-    figure.suptitle(
-        "Tissue-dependent editing overlays stable substrate rankings",
-        fontsize=10.5,
-        fontweight="bold",
-        y=0.995,
-    )
-    figure.subplots_adjust(left=0.12, right=0.98, top=0.91, bottom=0.10)
     save(figure, output, "figureS7_tissue_context_and_pair_stability")
 
     # S8: post-hoc diagnostics of the selected statistical and local principles.
@@ -3504,142 +4116,36 @@ def supplementary_figures(output: Path, source: Path) -> None:
     copy_source(pair_size, source, "figureS8_pair_size_quintiles.csv")
     copy_source(strata, source, "figureS8_target_structure_strata.csv")
 
-    figure, axes = plt.subplots(2, 2, figsize=(7.0, 5.2))
-    ax_a, ax_b, ax_c, ax_d = axes.ravel()
-    models = [
-        "development_reference",
-        "pair_first",
-        "focal",
-        "target_local",
-        "gap_stage",  # the selected predictor; the equal-weight average is in the source file
-    ]
-    model_labels = [
-        "Internal\nreference",
-        "Pair-first",
-        "Focal\nnode",
-        "Local\npredictor",
-        "Selected\npredictor",
-    ]
-    x = np.arange(len(models))
-    for context, color, marker in [
-        ("Liver", COLORS["teal"], "o"),
-        ("MuscleSkeletal", COLORS["amber"], "s"),
-    ]:
-        values = within[within.context.eq(context)].set_index("model").loc[models]
-        ax_a.errorbar(
-            x,
-            values.mean_within_pair_auc,
-            yerr=np.vstack(
-                [
-                    values.mean_within_pair_auc - values.lower,
-                    values.upper - values.mean_within_pair_auc,
-                ]
-            ),
-            marker=marker,
-            ms=4,
-            capsize=2,
-            lw=1.1,
-            color=color,
-            label=CONTEXT_LABELS[context],
-        )
-    ax_a.set_xticks(x, model_labels)
-    ax_a.set_ylim(0.87, 0.97)
-    ax_a.set_ylabel("Mean within-pair AUROC")
-    ax_a.set_title("Within-duplex discrimination", loc="left", fontweight="bold")
-    ax_a.legend(frameon=False, loc="lower right")
-    panel_label(ax_a, "A")
-    clean_axis(ax_a, "y")
-
-    ax_b.plot(
-        pair_size.raw_site_count_median,
-        pair_size.pair_gain_vs_site_balanced,
-        color=COLORS["green"],
-        marker="o",
-        ms=5,
-        lw=1.4,
-    )
-    ax_b.axhline(0, color=COLORS["ink"], lw=0.7)
-    for row in pair_size.itertuples(index=False):
-        ax_b.text(
-            row.raw_site_count_median,
-            row.pair_gain_vs_site_balanced
-            + (0.006 if row.pair_gain_vs_site_balanced >= 0 else -0.009),
-            f"Q{int(row.raw_site_count_quintile) + 1}",
-            ha="center",
-            va="center",
-            fontsize=6.5,
-            color=COLORS["green"],
-        )
-    gains = pair_size.pair_gain_vs_site_balanced
-    ax_b.set_ylim(min(0.0, float(gains.min())) - 0.016, max(0.0, float(gains.max())) + 0.014)
-    ax_b.set_xlabel("Median eligible sites per pair")
-    ax_b.set_ylabel("Log-loss gain from pair-first\n(>0 favors pair-first)")
-    ax_b.set_title(
-        "Pair-first gain by pair size", loc="left", fontweight="bold"
-    )
-    panel_label(ax_b, "B")
-    clean_axis(ax_b, "both")
-
-    model_colors = {"local": COLORS["blue"], "gap_stage": COLORS["purple"]}
-    strata_labels = {"local": "Local predictor", "gap_stage": "Selected predictor"}
-    target = strata[strata.stratum.eq("target_paired")].copy()
-    target["level"] = pd.Categorical(
-        target["level"], categories=["unpaired", "paired"], ordered=True
-    )
-    target = target.sort_values(["level", "candidate"])
-    levels = ["Unpaired", "Paired"]
-    for index, candidate in enumerate(["local", "gap_stage"]):
-        values = target[target.candidate.eq(candidate)].sort_values("level")
-        if len(values) != 2:
-            raise RuntimeError(f"target_paired strata for {candidate}: {len(values)} rows, expected 2")
-        ax_c.scatter(
-            np.arange(2) + (index - 0.5) * 0.12,
-            values.mean_brier_difference,
-            s=28,
-            color=model_colors[candidate],
-            label=strata_labels[candidate],
-        )
-    ax_c.axhline(0, color=COLORS["ink"], lw=0.7)
-    ax_c.set_xticks(range(2), levels)
-    ax_c.set_ylabel("Candidate − pair-first Brier")
-    ax_c.set_title("Gains in both pairing strata", loc="left", fontweight="bold")
-    ax_c.legend(frameon=False, loc="center")
-    panel_label(ax_c, "C")
-    clean_axis(ax_c, "y")
-
-    stem = strata[strata.stratum.eq("stem_extent")].copy()
-    order = ["0", "1-5", "6-10", "11-20", ">20"]
-    stem["level"] = pd.Categorical(stem["level"], categories=order, ordered=True)
-    for index, candidate in enumerate(["local", "gap_stage"]):
-        values = stem[stem.candidate.eq(candidate)].sort_values("level")
-        if len(values) != len(order):
-            raise RuntimeError(f"stem_extent strata for {candidate}: {len(values)} rows, expected {len(order)}")
-        ax_d.plot(
-            np.arange(len(order)) + (index - 0.5) * 0.08,
-            values.mean_brier_difference,
-            marker="o",
-            ms=4,
-            lw=1.0,
-            color=model_colors[candidate],
-            label=strata_labels[candidate],
-        )
-    ax_d.axhline(0, color=COLORS["ink"], lw=0.7)
-    ax_d.set_xticks(range(len(order)), order)
-    ax_d.set_xlabel("Contiguous target stem extent (nt)")
-    ax_d.set_ylabel("Candidate − pair-first Brier")
-    ax_d.set_title("Benefit spans stem extents", loc="left", fontweight="bold")
-    panel_label(ax_d, "D")
-    clean_axis(ax_d, "y")
-    figure.suptitle(
-        "Post-hoc diagnostics support the selected learning and representation principles",
-        fontsize=10.5,
-        fontweight="bold",
-        y=0.995,
-    )
-    figure.subplots_adjust(
-        left=0.11, right=0.98, top=0.91, bottom=0.10, hspace=0.48, wspace=0.38
-    )
-    save(figure, output, "figureS8_post_analysis_diagnostics")
+    contrasts = pd.read_csv(source / "within_duplex_contrasts.csv")  # the table copied above
+    steps = _s9_steps(contrasts)
+    stem_gain = _s9_stem(strata)
+    quintiles = pair_size.sort_values("raw_site_count_quintile")
+    with plt.rc_context(_s9_RC):
+        figure = plt.figure(figsize=(_s9_W, _s9_H))
+        _s9_heading(figure, 0.03, _s9_H - 0.20, "A", "Within-duplex discrimination gains")
+        figure.text((_s9_W - 0.03) / _s9_W, (_s9_H - 0.20) / _s9_H,
+                    "All panels: post-hoc diagnostics on development data", fontsize=_s9_SIZE["note"],
+                    color=COLORS["text_muted"], ha="right", va="baseline")
+        _s9_panel_a(figure, steps, top=_s9_H - 0.62)
+        bottom_y, bottom_h = 0.52, 1.42
+        heading_y = bottom_y + bottom_h + 0.30
+        _s9_heading(figure, 0.03, heading_y, "B", "Pair-first gain by pair size")
+        _s9_heading(figure, 3.66, heading_y, "C", "Selected predictor's gain spans stem extents")
+        ax_b = _s9_axes(figure, 0.86, bottom_y, 2.50, bottom_h)
+        _s9_panel_b(ax_b, quintiles.raw_site_count_median.to_numpy(),
+                    quintiles.pair_gain_vs_site_balanced.to_numpy(),
+                    [f"Q{int(k) + 1}" for k in quintiles.raw_site_count_quintile])
+        ax_c = _s9_axes(figure, 4.47, bottom_y, 2.50, bottom_h)
+        _s9_panel_c(ax_c, stem_gain)
+        handles = [
+            plt.Line2D([], [], color=marks["color"], marker=marks["marker"], ms=marks["ms"], lw=0.9, mec="white",
+                       mew=0.5)
+            for marks in (_s9_LOCAL, _s9_SELECTED)
+        ]
+        figure.legend(handles, [_s9_LOCAL["label"], _s9_SELECTED["label"]], loc="lower right", ncol=2,
+                      bbox_to_anchor=(6.97 / _s9_W, (bottom_y + bottom_h + 0.04) / _s9_H), borderaxespad=0,
+                      handlelength=1.8, handletextpad=0.5, columnspacing=1.2, fontsize=_s9_SIZE["key"])
+        save(figure, output, "figureS8_post_analysis_diagnostics")
 
 
 def figure_nonhuman_transfer_si(output: Path, source: Path) -> None:
@@ -3661,87 +4167,150 @@ def figure_nonhuman_transfer_si(output: Path, source: Path) -> None:
     n_better = int((r1.word == "BEATS").sum())
     n_worse = int((r1.word == "WORSE").sum())
 
-    figure = plt.figure(figsize=(7.0, 3.6))
-    grid = figure.add_gridspec(3, 2, width_ratios=[0.84, 1.16], wspace=0.50, hspace=0.62)
-    ax_a = figure.add_subplot(grid[:, 0])
-    axes_b = [figure.add_subplot(grid[k, 1]) for k in range(3)]
+    # Drawn at print size: supplementary.tex prints this figure at \textwidth.
+    width, height = TEXTWIDTH_IN, 3.90
+    size = {"letter": 11.0, "heading": 8.8, "label": 7.3, "tick": 6.8, "key": 6.8, "note": 6.6}
+    ink, muted, neutral = COLORS["text"], COLORS["text_muted"], COLORS["lineage_cross"]
+    # Interval colour = verdict; an interval that includes zero is also drawn hollow.
+    verdict_style = {
+        "BEATS": (COLORS["green"], COLORS["green"], "Interval excludes zero: better"),
+        "cannot be told apart": (neutral, "white", "Interval includes zero"),
+        "WORSE": (COLORS["red"], COLORS["red"], "Interval excludes zero: worse"),
+    }
+    dashed, dotted = (0, (3, 1.8)), (0, (1, 1.4))
+    ticks_nt = [10, 100, 1_000, 10_000]
+    # Layout in inches from the lower left corner.
+    a_x0, a_w = 1.36, 1.98
+    b_x0, b_w = 3.98, 2.88
+    bottom = 0.58
+    hist_h, hist_head, hist_gap = 0.60, 0.25, 0.05
+    top_data = bottom + 3 * hist_h + 3 * hist_head + 2 * hist_gap  # top of the first histogram's heading line
+    heading_y = height - 0.20  # panel letter and heading baseline
+    key_y = height - 0.42  # first key row
 
-    panel_label(ax_a, "A")
-    ticks, labels, y, group_y = [], [], 0.0, {}
-    for species in NONHUMAN_ANIMALS:
-        group_y[species] = y
-        y += 0.9
-        for endpoint in CONTEXTS:
-            row = r1.loc[(species, endpoint)]
-            color = COLORS["green"] if row.word == "BEATS" else COLORS["gray"]
-            ax_a.errorbar(100 * row.delta, y, xerr=[[100 * (row.delta - row.L95)], [100 * (row.U95 - row.delta)]],
-                          fmt="o", ms=3.6, capsize=1.8, lw=1.0, color=color, zorder=3)
-            ticks.append(y)
-            labels.append(CONTEXT_LABELS.get(endpoint, endpoint))
+    def heading(x_in: float, letter: str, title: str) -> None:
+        figure.text(x_in / width, heading_y / height, letter, fontsize=size["letter"], fontweight="bold", color=ink,
+                    va="baseline")
+        figure.text((x_in + 0.24) / width, heading_y / height, title, fontsize=size["heading"], color=ink,
+                    va="baseline")
+
+    def key(x_in: float, handles: list, key_labels: list, ncol: int) -> None:
+        figure.legend(handles, key_labels, handler_map={tuple: HandlerTuple(ndivide=None, pad=0.6)},
+                      loc="upper left", bbox_to_anchor=(x_in / width, (key_y + 0.08) / height), ncol=ncol,
+                      handlelength=1.9, handletextpad=0.5, columnspacing=1.2, labelspacing=0.35, borderaxespad=0,
+                      borderpad=0, fontsize=size["key"])
+
+    with plt.rc_context():
+        configure()
+        plt.rcParams.update({
+            "text.color": ink, "axes.labelcolor": ink, "xtick.color": ink, "ytick.color": ink, "axes.edgecolor": ink,
+            "font.size": size["tick"], "axes.labelsize": size["label"], "xtick.labelsize": size["tick"],
+            "ytick.labelsize": size["tick"], "legend.fontsize": size["key"], "legend.frameon": False,
+        })
+        figure = plt.figure(figsize=(width, height))
+
+        # A: selected predictor minus the better AdarEdit human-trained checkpoint, grouped by animal.
+        ax_a = figure.add_axes([a_x0 / width, bottom / height, a_w / width, (top_data - bottom) / height])
+        ticks, labels, y, groups = [], [], 0.0, {}
+        for species in NONHUMAN_ANIMALS:
+            y_start = y
             y += 1.0
-        y += 0.35
-    for species, y0 in group_y.items():
-        ax_a.text(-0.02, y0 + 0.15, species, transform=ax_a.get_yaxis_transform(), ha="right", va="center",
-                  fontsize=6.6, fontweight="bold", color=COLORS["ink"],
-                  fontstyle="italic" if species in ITALIC_GENERA else "normal")
-    ax_a.axvline(0, color=COLORS["ink"], lw=0.8)
-    ax_a.set_yticks(ticks, labels)
-    ax_a.set_ylim(y - 0.2, -0.5)
-    ax_a.set_xlabel("Selected predictor − better AdarEdit\nhuman-trained model (AUROC points; 95% CI)")
-    ax_a.set_title(f"Better in {n_better} of {len(r1)} transfers, worse in {'none' if n_worse == 0 else n_worse}",
-                   loc="left", fontweight="bold")
-    clean_axis(ax_a)
+            for endpoint in CONTEXTS:
+                row = r1.loc[(species, endpoint)]
+                line_color, face, _ = verdict_style[row.word]
+                if not -7.6 < 100 * row.L95 <= 100 * row.U95 < 11.2:
+                    raise RuntimeError(f"nonhuman transfer: {species} {endpoint} interval outside panel A's axis")
+                ax_a.errorbar(100 * row.delta, y, xerr=[[100 * (row.delta - row.L95)], [100 * (row.U95 - row.delta)]],
+                              fmt="o", ms=3.7, mfc=face, mec=line_color, mew=0.9, color=line_color,
+                              ecolor=line_color, elinewidth=1.0, capsize=1.8, capthick=0.9, zorder=4)
+                ticks.append(y)
+                labels.append(CONTEXT_LABELS[endpoint])
+                y += 1.0
+            groups[species] = (y_start, y - 0.45)
+            y += 0.30
+        ax_a.set_ylim(y - 0.30 + 0.05, -0.55)
+        ax_a.set_yticks(ticks, labels)
+        ax_a.axvline(0, color=ink, lw=0.8, zorder=3)
+        ax_a.set_xlim(-7.6, 11.2)
+        ax_a.set_xticks([-5, 0, 5, 10])
+        _s7_data_axes(ax_a, "x")
+        ax_a.spines["left"].set_visible(False)
+        ax_a.tick_params(axis="y", length=0, pad=4)
+        ax_a.set_xlabel("Selected predictor − better AdarEdit\nhuman-trained model (AUROC points; 95% CI)")
+        # nonhuman-test band behind each animal, from the label column to the axes' right edge
+        left_frac = -(a_x0 - 0.10) / a_w
+        for species, (low, high) in groups.items():
+            ax_a.add_patch(Rectangle((left_frac, low - 0.45), 1 - left_frac, high - low + 0.45,
+                                     color=COLORS["band_nonhuman"], lw=0, transform=ax_a.get_yaxis_transform(),
+                                     clip_on=False, zorder=0))
+        figure.canvas.draw()
+        for species, (low, _) in groups.items():
+            y_in = ax_a.transData.transform((0, low + 0.02))[1] / figure.dpi
+            _transfer_icon(figure, species, 0.27, y_in, 0.20)
+            figure.text(0.42 / width, y_in / height, _TRANSFER_COMMON_NAME[species], fontsize=size["label"],
+                        color=ink, ha="left", va="center")
+        y_in = ax_a.transData.transform((0, groups[NONHUMAN_ANIMALS[0]][0] + 0.02))[1] / figure.dpi
+        figure.text((a_x0 + a_w - 0.05) / width, y_in / height, "nonhuman test", fontsize=size["note"], color=muted,
+                    ha="right", va="center")
+        words = [word for word in ("BEATS", "cannot be told apart", "WORSE") if (r1.word == word).any()]
+        key(0.12, [Line2D([], [], color=verdict_style[word][0], lw=1.0, marker="o", ms=3.7,
+                          mfc=verdict_style[word][1], mec=verdict_style[word][0], mew=0.9) for word in words],
+            [verdict_style[word][2] for word in words], 1)
+        heading(0.05, "A", f"Better in {n_better} of {len(r1)} transfers, worse in "
+                           f"{'none' if n_worse == 0 else n_worse}")
 
-    human = hist[hist.group == "human artery training"]
-    edges = np.r_[human.bin_left.to_numpy(), human.bin_right.to_numpy()[-1]]
-    human_median = float(summary.human_median_gap_bp.iloc[0])
-    human_p1 = float(np.log1p(summary.human_p1_gap_bp.iloc[0]))
-    ticks_bp = [10, 100, 1_000, 10_000]
-    for k, (ax, species) in enumerate(zip(axes_b, NONHUMAN_ANIMALS)):
-        animal = hist[hist.group == species]
-        if not np.array_equal(animal.bin_left.to_numpy(), human.bin_left.to_numpy()):
-            raise RuntimeError(f"nonhuman transfer: {species} gap bins differ from the human bins")
-        ax.hist(human.bin_left, bins=edges, weights=human.share_percent, color="#C9D2D8",
-                label="Human artery training", zorder=1)
-        ax.hist(animal.bin_left, bins=edges, weights=animal.share_percent, histtype="step", lw=1.2,
-                color=COLORS["blue"], label="Nonhuman test", zorder=3)
-        median = float(summary.loc[species, "median_gap_bp"])
-        below = float(summary.loc[species, "share_below_human_p1"])
-        ax.axvline(np.log1p(human_median), color=COLORS["gray"], ls="--", lw=0.9, zorder=2)
-        ax.axvline(np.log1p(median), color=COLORS["blue"], ls="--", lw=0.9, zorder=4)
-        ax.axvline(human_p1, color=COLORS["ink"], ls=":", lw=0.9, zorder=4)
-        ax.text(0.0, 1.04,
-                f"{genus_in_text(species)}: median {median:.0f} nt; {100 * below:.0f}% below the human 1st percentile",
-                transform=ax.transAxes, ha="left", va="bottom", fontsize=6.2, color=COLORS["ink"])
-        ax.set_ylim(0, 1.75 * ax.get_ylim()[1])
-        ax.set_xlim(edges[0], edges[-1])
-        ax.set_xticks([np.log1p(t) for t in ticks_bp], [f"{t:,}" for t in ticks_bp] if k == 2 else [])
-        ax.set_yticks([])
-        clean_axis(ax)
-        ax.spines["left"].set_visible(False)
-    panel_label(axes_b[0], "B")
-    axes_b[0].set_title("Arms lie closer than in human training", loc="left", fontweight="bold", pad=13)
-    axes_b[0].legend(frameon=True, facecolor="white", edgecolor="none", framealpha=1.0, loc="upper right",
-                     fontsize=6.2, borderaxespad=0.0, borderpad=0.2, handlelength=1.4,
-                     labels=[f"Human artery training (median {human_median:.0f} nt)", "Nonhuman test"])
-    axes_b[2].set_xlabel("Genomic gap between the arms (nt, log scale)")
-    axes_b[1].set_ylabel("Share of sites", labelpad=4)
-    figure.subplots_adjust(left=0.17, right=0.98, top=0.91, bottom=0.17)
-    # SI figures print at text width: every visible text at 6 pt or more there.
-    renderer = figure.canvas.get_renderer()
-    texts = [t for t in figure.findobj(mtext.Text) if t.get_visible() and t.get_text().strip()]
-    for _ in range(5):
-        width = figure.get_tightbbox(renderer).width + 2 * float(plt.rcParams["savefig.pad_inches"])
-        scale = TEXTWIDTH_IN / width
-        small = [t for t in texts if t.get_fontsize() * scale < 6.0]
-        if not small:
-            break
-        for t in small:
-            t.set_fontsize(1.01 * 6.0 / scale)
-    width = figure.get_tightbbox(renderer).width + 2 * float(plt.rcParams["savefig.pad_inches"])
-    if min(t.get_fontsize() for t in texts) * TEXTWIDTH_IN / width < 6.0:
-        raise RuntimeError("figureS_nonhuman_transfer: smallest text would print below 6 pt")
-    save(figure, output, "figureS_nonhuman_transfer")
+        # B: genomic spacing between the arms, nonhuman test sites over the human artery training sites.
+        human = hist[hist.group == "human artery training"]
+        edges = np.r_[human.bin_left.to_numpy(), human.bin_right.to_numpy()[-1]]
+        human_share = human.share_percent.to_numpy()
+        human_median = float(summary.human_median_gap_bp.iloc[0])
+        human_p1 = float(summary.human_p1_gap_bp.iloc[0])
+        axes_b = []
+        for k, species in enumerate(NONHUMAN_ANIMALS):
+            animal = hist[hist.group == species]
+            if not np.array_equal(animal.bin_left.to_numpy(), human.bin_left.to_numpy()):
+                raise RuntimeError(f"nonhuman transfer: {species} gap bins differ from the human bins")
+            animal_share = animal.share_percent.to_numpy()
+            median = float(summary.loc[species, "median_gap_bp"])
+            below = float(summary.loc[species, "share_below_human_p1"])
+            y0 = bottom + (2 - k) * (hist_h + hist_head + hist_gap)
+            ax = figure.add_axes([b_x0 / width, y0 / height, b_w / width, hist_h / height])
+            ax.stairs(human_share, edges, fill=True, color=COLORS["reference_histogram"], lw=0, zorder=1)
+            ax.stairs(animal_share, edges, color=ink, lw=1.1, zorder=3)
+            ax.axvline(np.log1p(human_median), color=neutral, ls=dashed, lw=0.9, zorder=2)
+            ax.axvline(np.log1p(median), color=ink, ls=dashed, lw=0.9, zorder=4)
+            ax.axvline(np.log1p(human_p1), color=muted, ls=dotted, lw=0.9, zorder=4)
+            ax.set_ylim(0, 1.06 * max(human_share.max(), animal_share.max()))
+            ax.set_xlim(edges[0], edges[-1])
+            ax.set_xticks([np.log1p(t) for t in ticks_nt], [f"{t:,}" for t in ticks_nt] if k == 2 else [])
+            ax.set_yticks([])
+            _s7_data_axes(ax, "x")
+            ax.spines["left"].set_visible(False)
+            y_head = y0 + hist_h + hist_head / 2 + 0.01
+            _transfer_icon(figure, species, b_x0 + 0.09, y_head, 0.19)
+            figure.text((b_x0 + 0.24) / width, y_head / height,
+                        f"{_TRANSFER_COMMON_NAME[species]}: median {median:.0f} nt; "
+                        f"{100 * below:.0f}% below the human 1st percentile", fontsize=size["note"], color=ink,
+                        ha="left", va="center")
+            axes_b.append(ax)
+        axes_b[2].set_xlabel("Genomic spacing between the arms (nt, log scale)")
+        axes_b[1].set_ylabel("Share of sites", labelpad=4)
+        # two key columns: human fill and median, then nonhuman outline and the human 1st percentile
+        key(b_x0 - 0.02,
+            [Patch(fc=COLORS["reference_histogram"], ec="none"), Patch(fc="white", ec=ink, lw=1.1),
+             (Line2D([], [], color=ink, ls=dashed, lw=0.9), Line2D([], [], color=neutral, ls=dashed, lw=0.9)),
+             Line2D([], [], color=muted, ls=dotted, lw=0.9)],
+            [f"Human artery training (median {human_median:.0f} nt)", "Nonhuman test", "Median",
+             "Human 1st percentile"], 2)
+        heading(b_x0 - 0.30, "B", "Arms lie closer than in human training")
+
+        # SI figures print at text width: every visible text at 6 pt or more there.
+        renderer = figure.canvas.get_renderer()
+        printed = TEXTWIDTH_IN / (figure.get_tightbbox(renderer).width + 2 * float(plt.rcParams["savefig.pad_inches"]))
+        texts = [t for t in figure.findobj(mtext.Text) if t.get_visible() and t.get_text().strip()]
+        if min(t.get_fontsize() for t in texts) * printed < 6.0:
+            raise RuntimeError("figureS_nonhuman_transfer: smallest text would print below 6 pt")
+        save(figure, output, "figureS_nonhuman_transfer")
 
 
 def write_manifest(source: Path, output: Path) -> None:
