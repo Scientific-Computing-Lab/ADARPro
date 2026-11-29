@@ -792,7 +792,7 @@ Model & AUROC & AUPRC & F1 & Precision & Recall & Specificity & Brier \\
 
 \begin{tabular}{lr}
 \toprule
-Metric & Unified $-$ combination, points [95\% CI] \\
+Metric & Unified $-$ equal-weight average, points [95\% CI] \\
 \midrule
 """
         + "\n".join(ci_rows)
