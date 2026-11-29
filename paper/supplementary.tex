@@ -88,7 +88,7 @@ We report AUROC, AUPRC, F1, precision, recall, specificity, balanced accuracy, M
 \begin{figure}[H]
 \centering
 \includesvg[width=\textwidth]{figures/figureS1_development_regime.svg}
-\caption{\textbf{Pair-first learning and local RNA context improve prediction beyond the same-fold reference.} The gains in ranking and F1 occur in both muscle and liver, with a further ranking increment from combining whole-duplex and local predictions. All models predict identical development pairs excluded from their own fitting and selection. These out-of-fold scores compare additions under a common regime; they do not replace the separate canonical held-out evaluation.}
+\caption{\textbf{Pair-first learning and local RNA context improve prediction beyond the same-fold reference.} The gains in ranking and F1 occur in both muscle and liver, with a further ranking increment from combining whole-duplex and local predictions. Muscle was the development tissue and liver its independent replication; main-text Fig.~5B compares pair-first training with the internal reference in all five endpoints. All models predict identical development pairs excluded from their own fitting and selection. These out-of-fold scores compare additions under a common regime; they do not replace the separate canonical held-out evaluation.}
 \label{fig:s1}
 \end{figure}
 
@@ -174,7 +174,7 @@ Three stages tested whether retaining target-local information improves on whole
 
 Third, the selected local predictor used two \LocalWindowWidth{}-position lanes, centered on the focal adenosine and its dot-bracket-predicted partner. The partner lane traverses sequence in the opposite direction. Each lane encodes nucleotide identity (A, G, C, T/U, or unknown/unavailable) and binary pairing state, giving 12 input channels. When the target is unpaired in a symmetric internal loop, the partner lane is centered on the base opposite it; otherwise an unpaired target's partner lane is unavailable. Window indexing defines target and partner alignment; there are no separate signed-position or focal-indicator channels in this local input. Two convolutional layers, the second dilated, produce a central state and a max-pooled window state, which feed the classifier.
 
-The local predictor exceeded the whole-duplex-only predictor in muscle and replicated in liver. Its matched-capacity control moved the same local window \LocalControlShift{} nt away while retaining the dimensions and optimization. The shifted model performed worse across AUROC, AUPRC, and F1 (Table~\ref{tab:targetcontrols}), showing that the predictive gain depends on correct target centering rather than generic convolutional capacity. Averaged in equal weight with the whole-duplex predictor, the shifted model gave no gain over that predictor alone, whereas the aligned model did. Because the full paired window was shifted, this control does not isolate the helix partner from the broader target-centered neighborhood. Natural-prevalence results preserved the advantage (Fig.~\ref{fig:s3}).
+The local predictor exceeded the whole-duplex-only predictor in muscle and replicated in liver (Fig.~\ref{fig:s1}). Its matched-capacity control moved the same local window \LocalControlShift{} nt away while retaining the dimensions and optimization. The shifted model performed worse across AUROC, AUPRC, and F1 (Table~\ref{tab:targetcontrols}), showing that the predictive gain depends on correct target centering rather than generic convolutional capacity. Averaged in equal weight with the whole-duplex predictor, the shifted model gave no gain over that predictor alone, whereas the aligned model did. Because the full paired window was shifted, this control does not isolate the helix partner from the broader target-centered neighborhood. Natural-prevalence results preserved the advantage (Fig.~\ref{fig:s3}).
 
 \input{generated/table_s6_target_controls.tex}
 
@@ -210,7 +210,7 @@ The unified model's AUROC and AUPRC were below the equal-weight average in every
 \begin{figure}[H]
 \centering
 \includesvg[width=0.84\textwidth]{figures/figureS4_unified_negative_result.svg}
-\caption{\textbf{Joint training worsens ranking and probability error relative to the two-model combination.} The connected model did not improve on independently trained, fixed-weight predictions in the muscle comparison; F1 was also lower. Bars are 95\% pair-clustered bootstrap intervals for unified minus the two-model combination in development OOF data. Negative AUROC/AUPRC differences and positive Brier differences are adverse; red marks an interval entirely on the adverse side, gray an interval that includes zero. The branch stopped before the final test.}
+\caption{\textbf{Joint training worsens ranking and probability error relative to the equal-weight average.} The connected model did not improve on independently trained, fixed-weight predictions in the muscle comparison; F1 was also lower. Bars are 95\% pair-clustered bootstrap intervals for unified minus the equal-weight average in development OOF data. Negative AUROC/AUPRC differences and positive Brier differences are adverse; red marks an interval entirely on the adverse side, gray an interval that includes zero. The branch stopped before the final test.}
 \label{fig:s4}
 \end{figure}
 
@@ -233,11 +233,12 @@ AUROC and AUPRC improved in every endpoint (Fig.~\ref{fig:s5}; Table~\ref{tab:lo
 \label{fig:s5}
 \end{figure}
 
-\begingroup\centering
+\begin{figure}[H]
+\centering
 \includesvg[width=\textwidth]{figures/figureS6_locked_calibration.svg}
-\captionof{figure}{\textbf{Lower probability error coexists with imperfect calibration.} Brier score is lower than for supplied-checkpoint AdarEdit in every endpoint, but reliability curves still depart from the agreement diagonal. Bins compare mean class probability with the observed fraction of high-editing sites, not the fraction of RNA molecules edited. Lower Brier error alone does not establish better calibration.}
+\caption{\textbf{Lower probability error coexists with imperfect calibration.} Brier score is lower than for supplied-checkpoint AdarEdit in every endpoint, but reliability curves still depart from the agreement diagonal. Bins compare mean class probability with the observed fraction of high-editing sites, not the fraction of RNA molecules edited. Lower Brier error alone does not establish better calibration.}
 \label{fig:s6}
-\par\endgroup
+\end{figure}
 
 \input{generated/table_s9_false_positives.tex}
 
@@ -252,7 +253,7 @@ At their frozen human thresholds, the artery-trained predictor called \NonhumanC
 \begin{figure}[H]
 \centering
 \includesvg[width=\textwidth]{figures/figureS_nonhuman_transfer.svg}
-\caption{\textbf{The frozen selected predictor ranks nonhuman editing sites without retraining.} (A) Differences between the predictor and the better of AdarEdit's two supplied checkpoints trained on the same human endpoint, for all \NonhumanTransferCount{} endpoint--animal transfers, in AUROC points with 95\% intervals from paired bootstraps that resample whole genomic regions; green intervals exclude zero. Combined pools the four tissues, and the \NonhumanTransferCount{} transfers share three test sets, so they are not independent. (B) Genomic gap between the paired arms, the input of the spacing stage, at the nonhuman test sites (blue outline) and at the human artery training sites the stage was fitted on (gray); each histogram is normalized to its own sites; the \NonhumanHumanBelowAxisSites{} human sites (\NonhumanHumanBelowAxisPercent{}\%) with gaps under \NonhumanGapAxisMin{} nucleotides lie left of the axis, and no nonhuman test site does. Dashed lines mark medians; the dotted line marks the human 1st percentile.}
+\caption{\textbf{The frozen selected predictor ranks nonhuman editing sites without retraining.} (A) Differences between the predictor and the better of AdarEdit's two supplied checkpoints trained on the same human endpoint, for all \NonhumanTransferCount{} endpoint--animal transfers, in AUROC points with 95\% intervals from paired bootstraps that resample whole genomic regions; green intervals exclude zero. Combined pools the four tissues, and the \NonhumanTransferCount{} transfers share three test sets, so they are not independent. (B) Genomic spacing between the paired arms, the input of the second stage, at the nonhuman test sites (blue outline) and at the human artery training sites the stage was fitted on (gray); each histogram is normalized to its own sites; the \NonhumanHumanBelowAxisSites{} human sites (\NonhumanHumanBelowAxisPercent{}\%) with spacing under \NonhumanGapAxisMin{} nucleotides lie left of the axis, and no nonhuman test site does. Dashed lines mark medians; the dotted line marks the human 1st percentile.}
 \label{fig:s-nonhuman}
 \end{figure}
 
@@ -300,7 +301,7 @@ A future study could pair donor- or cell-resolved editing with transcript abunda
 
 \subsection*{Artwork credits}
 
-Generic RNA motifs in main Figures 1, 2, 4, 5, and 6 were cropped, recolored, and annotated from \emph{pri-miRNA} (designer @hakushijaco; editor Hiromasa Ono; DBCLS/TogoTV; \url{https://doi.org/10.7875/togopic.2024.065}; \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}). They depict no sequence-specific conformation. Cell membrane and nucleus artwork in main Figures 1 and 6 was adapted from Servier Medical Art (\url{https://smart.servier.com/}), obtained through Bioicons under \href{https://creativecommons.org/licenses/by/3.0/}{CC BY 3.0}, recolored, and combined with RNA motifs. These compartments do not represent measured localization. Original SVGs, source revisions, licenses, and adaptation code are retained in the repository; AI-assisted composition is disclosed in the main Methods.
+Generic RNA motifs in main Figures 1, 2, and 5 were cropped, recolored, and annotated from \emph{pri-miRNA} (designer @hakushijaco; editor Hiromasa Ono; DBCLS/TogoTV; \url{https://doi.org/10.7875/togopic.2024.065}; \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}). They depict no sequence-specific conformation. Cell membrane and nucleus artwork in main Figure 1 was adapted from Servier Medical Art (\url{https://smart.servier.com/}), obtained through Bioicons under \href{https://creativecommons.org/licenses/by/3.0/}{CC BY 3.0}, recolored, and combined with RNA motifs. These compartments do not represent measured localization. Original SVGs, source revisions, licenses, and adaptation code are retained in the repository; AI-assisted composition is disclosed in the main Methods.
 
 \section{What the search tried, and why each branch did or did not help}\label{si:why}
 

@@ -225,7 +225,7 @@ def evidence_map() -> None:
         "experiments/runs/target_geometry_residual/MuscleSkeletal/pair_bootstrap_ci.csv"
     )
     add(
-        "Target/contact geometry",
+        "Target-contact features",
         "Representation",
         "Pooled-score reference (exploratory)",
         effect(
@@ -312,7 +312,7 @@ def evidence_map() -> None:
     add(
         "Pair geometry and editing burden",
         "Substrate propensity",
-        "Geometry + graph summaries vs graph summaries",
+        "Pair geometry + graph summaries vs graph summaries",
         rf"$\Delta R^2$ {min_effect:+.2f} to {max_effect:+.2f} points (4 tissues)",
         "All four pair-clustered 95% intervals exclude 0",
         "Supported (pair level)",
@@ -470,7 +470,7 @@ def evidence_map() -> None:
     add(
         "Unified end-to-end architecture",
         "Integration",
-        "Equal-weight two-model combination",
+        "Equal-weight average",
         effect(
             "auroc",
             select(unified, "auroc", candidate="unified", reference="frozen_ensemble"),
@@ -513,7 +513,7 @@ def evidence_map() -> None:
 \setlength{\tabcolsep}{1.8pt}
 \renewcommand{\arraystretch}{1.10}
 \begin{longtable}{>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}>{\raggedright\arraybackslash}p{0.14\linewidth}>{\raggedright\arraybackslash}p{0.14\linewidth}>{\raggedright\arraybackslash}p{0.11\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}}
-\caption{\textbf{Targeted weighting and local representation yield clearer gains than most tested model extensions.} Genomic geometry adds pair-level information and, as measured spacing in the second stage, site-level ranking, whereas the tested contextual proxies lack consistent site-level gains. Each row names its comparator; different outcomes and references prevent a common ranking of effect sizes. Rows that name no tissue or endpoint count are skeletal-muscle development comparisons, except the descriptive last row. Values are percentage-point medians with 95\% pair-clustered intervals unless noted. RBP, transcript/repeat, chromatin, and target/contact screens reuse pooled first-stage OOF scores and remain exploratory, not fully nested (section~\ref{si:benchmark}). ``Not supported'' concerns the tested formulation and selection criterion.}\label{tab:evidencemap}\\
+\caption{\textbf{Targeted weighting and local representation yield clearer gains than most tested model extensions.} Pair geometry adds pair-level information and, as genomic spacing in the second stage, site-level ranking, whereas the tested contextual proxies lack consistent site-level gains. Each row names its comparator; different outcomes and references prevent a common ranking of effect sizes. Rows that name no tissue or endpoint count are skeletal-muscle development comparisons, except the descriptive last row. Values are percentage-point medians with 95\% pair-clustered intervals unless noted. RBP, transcript/repeat, chromatin, and target-contact screens reuse pooled first-stage OOF scores and remain exploratory, not fully nested (section~\ref{si:benchmark}). ``Not supported'' concerns the tested formulation and selection criterion.}\label{tab:evidencemap}\\
 \toprule
 Axis & Hypothesis & Comparator & Primary effect [95\% CI] & Secondary behavior & Evidence status & Interpretation \\
 \midrule
@@ -606,10 +606,10 @@ def substrate_realization() -> None:
         "table_s3_substrate_realization.tex",
         r"""\begin{table}[H]
 \centering
-\caption{\textbf{Genomic geometry improves prediction of the edited-site fraction in all four tissues.} Larger inter-arm gaps correlate with lower burden (Spearman $\rho$). Burden is the high-editing fraction among eligible high/low sites within a pair. Adding geometry to graph-derived summaries improves pair-level $R^2$; $\Delta R^2$ is relative to graph summaries alone, as a bootstrap median with a 95\% pair-clustered interval. ``Any high'' asks whether a pair contains at least one site with EditingIndex $\geq15\%$. These outcomes measure editing burden, not molecular realization or ADAR engagement.}\label{tab:substraterealization}
+\caption{\textbf{Pair geometry improves prediction of the edited-site fraction in all four tissues.} Greater genomic spacing correlates with lower burden (Spearman $\rho$). Burden is the high-editing fraction among eligible high/low sites within a pair. Adding pair geometry to graph-derived summaries improves pair-level $R^2$; $\Delta R^2$ is relative to graph summaries alone, as a bootstrap median with a 95\% pair-clustered interval. ``Any high'' asks whether a pair contains at least one site with EditingIndex $\geq15\%$. These outcomes measure editing burden, not molecular realization or ADAR engagement.}\label{tab:substraterealization}
 \begin{tabular}{lrrrrr}
 \toprule
-Tissue & Gap--burden $\rho$ & Graph-only $R^2$ & Combined $R^2$ & $\Delta R^2$ [95\% CI], points & Any-high AUROC \\
+Tissue & Spacing--burden $\rho$ & Graph-only $R^2$ & Combined $R^2$ & $\Delta R^2$ [95\% CI], points & Any-high AUROC \\
 \midrule
 """
         + "\n".join(rows)
@@ -756,7 +756,7 @@ def unified() -> None:
         ROOT / "experiments/runs/unified/comparison_primary/MuscleSkeletal/metrics.csv"
     )
     names = {
-        "frozen_ensemble": "Two-model combination",
+        "frozen_ensemble": "Equal-weight average",
         "unified": "Unified end-to-end",
         "local": "Local predictor",
         "development_reference": "Internal reference",
@@ -778,7 +778,7 @@ def unified() -> None:
         "table_s8_unified.tex",
         r"""\begin{table}[H]
 \centering
-\caption{\textbf{The joint model loses ranking, classification, and probability accuracy.} In the skeletal-muscle development comparison, the unified architecture has lower AUROC, AUPRC, and F1 and higher Brier error than the two-model combination, and the branch stopped before the final test. Unified-minus-combination differences are bootstrap medians with pair-clustered intervals; positive Brier differences are adverse.}\label{tab:unified}
+\caption{\textbf{The joint model loses ranking, classification, and probability accuracy.} In the skeletal-muscle development comparison, the unified architecture has lower AUROC, AUPRC, and F1 and higher Brier error than the equal-weight average, and the branch stopped before the final test. Unified-minus-average differences are bootstrap medians with pair-clustered intervals; positive Brier differences are adverse.}\label{tab:unified}
 \begin{tabular}{lrrrrrrr}
 \toprule
 Model & AUROC & AUPRC & F1 & Precision & Recall & Specificity & Brier \\
