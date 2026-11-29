@@ -17,7 +17,7 @@ import matplotlib.text as mtext
 import numpy as np
 import pandas as pd
 from matplotlib.colors import Normalize
-from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Polygon
+from matplotlib.patches import Circle, FancyArrow, FancyArrowPatch, FancyBboxPatch, Polygon
 import paper_sources as sources
 from paper_licensed_art import embed_licensed_art
 from paper_vector_diagrams import context as draw_context_art
@@ -93,6 +93,12 @@ COLORS = {
     "species_sea_urchin": "#009E73",
     "icon_eye": "#333333",
     "dumbbell_line": "#D4D4D4",
+    # Figure 4A: the fixed 10-N separator, DNA/RNA backbones and their base ticks, and the wedge from the genomic
+    # spacing to the separator.
+    "separator": "#5B6168",
+    "strand": "#A9B8C2",
+    "strand_rung": "#C9D3DA",
+    "spacing_wedge": "#FBEFD6",
 }
 
 
@@ -1539,9 +1545,162 @@ def _spacing_spread(values: list[float], min_gap: float, low: float, high: float
     return placed
 
 
+def spacing_schematic(canvas: plt.Axes, x: float, y: float, w: float, h: float) -> None:
+    """Fig. 4A, schematic, not to scale: an inverted Alu pair in the genome with the genomic spacing between the arms;
+    the transcript of the + strand, with the spacing marked again; the model input, in which a fixed 10-N separator
+    replaces the spacing; and its fold, the paper's licensed RNA drawing, with the arms named and the loop = the 10 N.
+    Drawn on the figure canvas (inches) inside the rectangle (x, y, w, h)."""
+    blue, teal, amber, separator = COLORS["blue"], COLORS["teal"], COLORS["amber"], COLORS["separator"]
+    ink, muted, arrow = COLORS["text"], COLORS["text_muted"], COLORS["rule"]
+    strand, rung, wedge = COLORS["strand"], COLORS["strand_rung"], COLORS["spacing_wedge"]
+    label_pt, note_pt, row_pt = 7.2, 6.4, 7.0
+    top = y + h
+    stretch = h / 2.24  # rows are laid out for a 2.24-in slot; a taller slot spreads them (sizes unchanged)
+
+    def X(u: float) -> float:
+        return x + u
+
+    def Y(v: float) -> float:
+        return top - v * stretch
+
+    def line(u0, u1, v, color, lw, z=3, **kw):
+        canvas.plot([X(u0), X(u1)], [Y(v), Y(v)], color=color, lw=lw, solid_capstyle="butt", zorder=z, **kw)
+
+    def text(u, v, value, size=note_pt, color=muted, **kw):
+        kw.setdefault("ha", "center")
+        kw.setdefault("va", "center")
+        canvas.text(X(u), Y(v), value, fontsize=size, color=color, zorder=6, **kw)
+
+    def bracket(u0, u1, v, color, lw, tick=0.04, down=True):
+        d = tick if down else -tick
+        canvas.plot([X(u0), X(u0), X(u1), X(u1)], [Y(v + d), Y(v), Y(v), Y(v + d)], color=color, lw=lw,
+                    solid_joinstyle="miter", zorder=4)
+
+    def rna(u0, u1, v, color, lw=2.6):
+        line(u0, u1, v, color, lw, z=4)
+        k = max(2, int(round((u1 - u0) / 0.045)))
+        for i in range(k):
+            u = u0 + (i + 0.5) * (u1 - u0) / k
+            canvas.plot([X(u), X(u)], [Y(v), Y(v - 0.045)], color=color, lw=0.6, zorder=3)
+
+    # Shared x layout: arm 1 sits at the same place in every row.
+    l0, l1 = 0.30, 3.12  # strand and transcript extent
+    arm1, arm2 = (0.48, 1.08), (2.36, 2.96)
+    spacing = (arm1[1], arm2[0])
+    mid = (spacing[0] + spacing[1]) / 2
+
+    # Genome: double-stranded DNA with the inverted pair. Blue = the Alu sequence, teal = its complement.
+    v_span, v_lab, v_br, v_p, v_m = 0.05, 0.17, 0.26, 0.35, 0.44
+    for u0, u1 in [(arm1[0], mid - 0.16), (mid + 0.16, arm2[1])]:
+        line(u0, u1, v_span, rung, 0.6)
+    for u in (arm1[0], arm2[1]):
+        canvas.plot([X(u), X(u)], [Y(v_span - 0.03), Y(v_span + 0.03)], color=rung, lw=0.6, zorder=3)
+    text(mid, v_span, "span")
+    text(mid, v_lab, "genomic spacing", size=label_pt, color=amber, fontweight="bold")
+    bracket(spacing[0], spacing[1], v_br, amber, 1.0)
+    n_rungs = 46
+    for i in range(n_rungs + 1):
+        u = l0 + 0.03 + i * (l1 - l0 - 0.06) / n_rungs
+        canvas.plot([X(u), X(u)], [Y(v_p), Y(v_m)], color=rung, lw=0.5, zorder=2)
+    line(l0, l1, v_p, strand, 1.0)
+    line(l0, l1, v_m, strand, 1.0)
+    for (u0, u1), plus, minus in [(arm1, blue, teal), (arm2, teal, blue)]:
+        line(u0, u1, v_p, plus, 2.6, z=4)
+        line(u0, u1, v_m, minus, 2.6, z=4)
+    text(l0 - 0.05, v_p, "+", ha="right")
+    text(l0 - 0.05, v_m, "−", ha="right")
+    text(0.0, v_lab, "Genome", size=row_pt, color=ink, ha="left", fontweight="bold")
+    for (u0, u1), v_arrow, v_text, name in [(arm1, v_p - 0.09, v_p - 0.18, "Alu (+)"),
+                                            (arm2, v_m + 0.09, v_m + 0.18, "Alu (−)")]:
+        a, b = (u0 + 0.06, u1 - 0.06) if name.endswith("+)") else (u1 - 0.06, u0 + 0.06)
+        canvas.add_patch(FancyArrow(X(a), Y(v_arrow), X(b) - X(a), 0, width=0.022, head_width=0.065,
+                                    head_length=0.07, length_includes_head=True, color=arrow, lw=0, zorder=4))
+        text((u0 + u1) / 2, v_text, name, color=ink)
+
+    # Transcription of the + strand.
+    v_rna = 0.94
+    canvas.add_patch(FancyArrow(X(mid), Y(0.49), 0, -0.175, width=0.012, head_width=0.05, head_length=0.055,
+                                length_includes_head=True, color=arrow, lw=0, zorder=4))
+    text(mid - 0.06, 0.575, "transcription", ha="right")
+
+    # RNA: 5' -> 3', arm 1, the genomic spacing, arm 2.
+    rna(l0, arm1[0], v_rna, strand, 1.0)
+    rna(*arm1, v_rna, blue)
+    rna(*spacing, v_rna, strand, 1.0)
+    rna(*arm2, v_rna, teal)
+    rna(arm2[1], l1, v_rna, strand, 1.0)
+    text(l0 - 0.05, v_rna, "5′", color=ink, ha="right")
+    text(l1 + 0.05, v_rna, "3′", color=ink, ha="left")
+    text(0.0, v_rna - 0.16, "RNA", size=row_pt, color=ink, ha="left", fontweight="bold")
+    v_br2 = v_rna - 0.09
+    bracket(spacing[0], spacing[1], v_br2, amber, 1.0)
+    text(mid, v_br2 - 0.09, "genomic spacing", size=label_pt, color=amber)
+    for (u0, u1), name, color in [(arm1, "arm 1", blue), (arm2, "arm 2", teal)]:
+        bracket(u0, u1, v_rna + 0.07, rung, 0.6, tick=0.03, down=False)
+        text((u0 + u1) / 2, v_rna + 0.15, name, color=color)
+
+    # Model input: arm 1 + 10 N + arm 2. Dashed guides run from the ends of the spacing to the separator's edges.
+    v_in = 1.42
+    sep = (arm1[1], arm1[1] + 0.30)
+    arm2_in = (sep[1], sep[1] + (arm2[1] - arm2[0]))
+    g0, g1 = v_rna + 0.03, v_in - 0.065
+    canvas.add_patch(Polygon([(X(spacing[0]), Y(g0)), (X(spacing[1]), Y(g0)), (X(sep[1]), Y(g1)),
+                              (X(sep[0]), Y(g1))], closed=True, facecolor=wedge, edgecolor="none", zorder=1))
+    for u_from, u_to in [(spacing[0], sep[0]), (spacing[1], sep[1])]:
+        canvas.plot([X(u_from), X(u_to)], [Y(g0), Y(g1)], color=arrow, lw=0.7, linestyle=(0, (2.2, 1.6)), zorder=2)
+    text(spacing[0] + 0.30, g0 + 0.10, "replaced")
+    rna(*arm1, v_in, blue)
+    canvas.add_patch(plt.Rectangle((X(sep[0]), Y(v_in) - 0.055), sep[1] - sep[0], 0.11, facecolor=separator,
+                                   edgecolor="none", zorder=4))
+    text((sep[0] + sep[1]) / 2, v_in, "10 N", color="white")
+    rna(*arm2_in, v_in, teal)
+    text(arm1[0] - 0.05, v_in, "5′", color=ink, ha="right")
+    text(arm2_in[1] + 0.05, v_in, "3′", color=ink, ha="left")
+    text(0.0, v_in - 0.14, "Model input", size=row_pt, color=ink, ha="left", fontweight="bold")
+
+    # Fold: the licensed RNA drawing; arm 1 runs from the 5' end to the loop, arm 2 from the loop to the 3' end.
+    ix0, ix1, v_fold = 1.42, 3.16, 1.885
+    ih = 0.56 * stretch
+    iy = Y(v_fold) - ih / 2
+    page_w, page_h = canvas.get_xlim()[1], canvas.get_ylim()[1]
+    sub = canvas.inset_axes((X(ix0) / page_w, iy / page_h, (ix1 - ix0) / page_w, ih / page_h),
+                            transform=canvas.transAxes, zorder=2)
+    sub.set(xlim=(0, 1), ylim=(0, 1))
+    sub.set_axis_off()
+    draw_duplex_art(sub)
+    art = [p for p in sub.patches if (p.get_gid() or "").startswith("licensed_art__rna__")]
+    if len(art) != 1:
+        raise RuntimeError("figure2: panel A expects one licensed RNA drawing")
+    iw = ix1 - ix0
+    ax0, ay0 = X(ix0) + art[0].get_x() * iw, iy + art[0].get_y() * ih
+    aw, ah = art[0].get_width() * iw, art[0].get_height() * ih
+
+    def art_point(sx: float, sy: float) -> tuple[float, float]:  # the drawing's viewBox (0 150 400 96) -> inches
+        return ax0 + aw * sx / 400, ay0 + ah * (1 - (sy - 150) / 96)
+
+    for sy, name, color, out in [(150.0, "arm 1", blue, +1), (246.0, "arm 2", teal, -1)]:
+        (p0, q), (p1, _) = art_point(36, sy), art_point(323, sy)
+        q += out * 0.03
+        canvas.plot([p0, p0, p1, p1], [q - out * 0.03, q, q, q - out * 0.03], color=color, lw=0.9,
+                    solid_joinstyle="miter", zorder=5)
+        canvas.text((p0 + p1) / 2, q + out * 0.065, name, fontsize=note_pt, color=color, ha="center", va="center",
+                    zorder=6)
+    ex, ey = art_point(8, 199)
+    canvas.annotate("", xy=(ex - 0.20, ey), xytext=(X(0.70), Y(1.53)), zorder=4,
+                    arrowprops=dict(arrowstyle="-|>", color=arrow, lw=0.9, mutation_scale=7, shrinkA=0, shrinkB=0,
+                                    connectionstyle="arc3,rad=0.35"))
+    text(0.70, v_fold + 0.07, "Fold", size=row_pt, color=ink, fontweight="bold")
+    lx, ly = art_point(394, 198)
+    canvas.text(lx + 0.03, ly, "10 N", fontsize=note_pt, color=separator, ha="left", va="center", zorder=6)
+    for sy, end in [(160, "5′"), (239, "3′")]:
+        px, py = art_point(8, sy)
+        canvas.text(px - 0.02, py, end, fontsize=note_pt, color=ink, ha="right", va="center", zorder=6)
+
+
 def figure2(output: Path, source: Path) -> None:
-    """Genomic spacing: the schematic (A, placeholder box), substrate-level editing burden by spacing (B), the gain from
-    geometry in pair-level burden models (C) and the spacing stage's site-ranking gain over matched controls (D)."""
+    """Genomic spacing: the schematic from the genome to the model input (A), substrate-level editing burden by
+    spacing (B), the gain from geometry in pair-level burden models (C) and the spacing stage's site-ranking gain
+    over matched controls (D)."""
     gap, engagement = substrate_realization_tables(source)
     gain = _spacing_stage_gain(source)
     tissues = CONTEXTS[:4]
@@ -1557,8 +1716,7 @@ def figure2(output: Path, source: Path) -> None:
         "Combined": COLORS["tissue_combined"],
     }
     key_ink = "#3B3E46"  # neutral dark grey for D's comparator key (no endpoint)
-    placeholder_edge = "#9AA0A6"  # dashed outline of A until its schematic is drawn
-    sizes = dict(letter=11, title=8.8, label=7.2, tick=6.7, note=6.4, placeholder=6.6)
+    sizes = dict(letter=11, title=8.8, label=7.2, tick=6.7, note=6.4)
     comparator_id = {"no_gap_stage": "nospacing", "shuffled_gap_stage": "shuffled"}  # SVG ids of D's marks
     tick_names = {context: CONTEXT_LABELS[context].replace("Skeletal muscle", "Skeletal\nmuscle") for context in CONTEXTS}
 
@@ -1600,33 +1758,11 @@ def figure2(output: Path, source: Path) -> None:
         else:
             axis.plot(x, y, marker="o", ms=4.0, mfc="white", mec=color, mew=1.1, zorder=4, gid=gid)
 
-    # A: placeholder box for the genomic spacing schematic.
+    # A: genomic spacing, from the genome to the model input (one-line title; the drawing fills the slot under it).
     y0 = height - 0.02
-    letter(0.02, y0, "A")
-    x_a, w_a, top_a, bottom_a = 0.02, column - 0.02, y0 - 0.30, y0 - top_h + 0.02
-    canvas.add_patch(
-        FancyBboxPatch(
-            (x_a, bottom_a),
-            w_a,
-            top_a - bottom_a,
-            boxstyle="round,pad=0,rounding_size=0.06",
-            facecolor="none",
-            edgecolor=placeholder_edge,
-            lw=0.8,
-            ls=(0, (4, 3)),
-            zorder=1,
-        )
-    )
-    canvas.text(
-        x_a + w_a / 2,
-        (top_a + bottom_a) / 2,
-        "genomic spacing schematic (to come)",
-        ha="center",
-        va="center",
-        fontsize=sizes["placeholder"],
-        color=muted,
-        style="italic",
-    )
+    heading(0.02, y0, "A", "Genomic spacing, from genome to model input")
+    a_bottom = y0 - top_h + 0.02
+    spacing_schematic(canvas, 0.02, a_bottom, column - 0.02, y0 - 0.30 - a_bottom)
 
     # B: mean edited-site fraction by spacing octile, one line per tissue, labelled at its end.
     x_right = 0.04 + column + 0.08
