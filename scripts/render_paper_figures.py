@@ -85,6 +85,14 @@ COLORS = {
     "metric_f1": "#CC79A7",
     "step_note_arrow": "#9A9A9A",
     "key_marker": "#555555",
+    # Figure 6: AdarEdit's mark in panel E (the selected predictor uses the green of panel B), one icon colour per animal, the
+    # icons' eyes and the line joining the two models.
+    "model_adaredit": "#8C8C8C",
+    "species_octopus": "#D55E00",
+    "species_acorn_worm": "#0072B2",
+    "species_sea_urchin": "#009E73",
+    "icon_eye": "#333333",
+    "dumbbell_line": "#D4D4D4",
 }
 
 
@@ -2378,20 +2386,13 @@ NONHUMAN_ANIMALS = ["Octopus", "Ptychodera", "Strongylocentrotus"]  # labelled a
 ITALIC_GENERA = {"Ptychodera", "Strongylocentrotus"}
 
 
-def italicize_genera(texts: list[mtext.Text]) -> None:
-    """Set the labels that are genus names in italics (Figs. 3, 6F and the SI transfer figure)."""
-    for text in texts:
-        if text.get_text() in ITALIC_GENERA:
-            text.set_fontstyle("italic")
-
-
 def genus_in_text(name: str) -> str:
     """A genus name inside a longer label, in italics (mathtext, Nimbus Sans italic)."""
     return rf"$\mathit{{{name}}}$" if name in ITALIC_GENERA else name
 
 
 def nonhuman_transfer_table(source: Path) -> pd.DataFrame:
-    """Fig. 6F: the artery-trained selected predictor on AdarEdit's nonhuman test sets, without retraining, against
+    """Fig. 6E: the artery-trained selected predictor on AdarEdit's nonhuman test sets, without retraining, against
     the stronger of AdarEdit's two supplied artery checkpoints and AdarEdit trained on that animal's own data."""
     contrasts = pd.read_csv(ROOT / "results/adarpro/nonhuman_transfer/contrasts.csv")
     artery = contrasts[contrasts.endpoint == "Artery"]
@@ -2414,101 +2415,230 @@ def nonhuman_transfer_table(source: Path) -> pd.DataFrame:
     return table
 
 
-def draw_nonhuman_transfer(ax: plt.Axes, table: pd.DataFrame) -> None:
-    """Dumbbells as in panel B: grey = AdarEdit (Bio-aware, artery), green = selected predictor, open circle =
-    AdarEdit trained on that animal; right column = difference from AdarEdit in AUROC points (bold green: the 95%
-    region-bootstrap interval excludes zero)."""
-    panel_label(ax, "F")
-    y = np.arange(len(table))
-    for index, row in table.iterrows():
-        ax.plot([row.adaredit_human_auroc, row.selected_auroc], [index, index], color="#CBD3D8", lw=2, zorder=1)
-    ax.scatter(table.adaredit_human_auroc, y, color=COLORS["gray"], s=24, zorder=2, label="AdarEdit (Bio-aware)")
-    ax.scatter(table.selected_auroc, y, color=COLORS["green"], s=24, zorder=3, label="Selected predictor")
-    ax.scatter(table.adaredit_own_auroc, y, facecolor="white", edgecolor=COLORS["ink"], linewidth=0.8, s=22,
-               zorder=4, label="AdarEdit trained on that animal")
-    x_column = 0.927
-    ax.text(x_column, -0.62, "Δ points", ha="center", va="center", fontsize=6.2, color=COLORS["ink"])
-    for index, row in table.iterrows():
-        better = row.verdict == "BEATS"
-        ax.text(x_column, index, f"{100 * row.delta:+.1f}", ha="center", va="center", fontsize=6.4,
-                color=COLORS["green"] if better else COLORS["gray"], fontweight="bold" if better else "normal")
-    ax.set_yticks(y, list(table.species))
-    italicize_genera(ax.get_yticklabels())
-    ax.invert_yaxis()
-    low = np.floor(100 * min(table.adaredit_human_auroc.min(), table.selected_auroc.min(),
-                             table.adaredit_own_auroc.min()) - 1.0) / 100
-    ax.set_xlim(low, 0.945)
-    ax.set_xticks(list(np.arange(np.ceil(low * 50) / 50, 0.905, 0.02)))
-    ax.spines["bottom"].set_bounds(low, 0.905)
-    ax.set_ylim(len(table) - 0.4, -1.45)
-    ax.set_xlabel("AUROC on nonhuman test sets")
-    ax.set_title("Transfer to other animals without retraining", loc="left", fontweight="bold")
-    ax.legend(frameon=False, ncol=2, fontsize=6.2, loc="upper left", borderaxespad=0.2, handletextpad=0.3,
-              columnspacing=0.9, labelspacing=0.25)
-    clean_axis(ax)
+_TRANSFER_SPECIES_COLOR = {  # one colour per animal: its icon in panel E
+    "Octopus": "species_octopus",
+    "Ptychodera": "species_acorn_worm",
+    "Strongylocentrotus": "species_sea_urchin",
+}
+_TRANSFER_COMMON_NAME = {"Octopus": "Octopus", "Ptychodera": "Acorn worm", "Strongylocentrotus": "Sea urchin"}
+
+
+def _transfer_stroke(axis: plt.Axes) -> float:
+    """Line width in points for about 1% of an icon's box, so strokes keep their proportion at any icon size."""
+    width_in = axis.get_position().width * axis.figure.get_figwidth()
+    return max(width_in * 1.25, 0.3 / 1.1)
+
+
+def _transfer_octopus(axis: plt.Axes, color: str) -> None:
+    """Octopus: mantle with two eyes over eight wavy arms."""
+    from matplotlib.patches import Ellipse
+
+    k = _transfer_stroke(axis)
+    for index, x0 in enumerate(np.linspace(0.30, 0.70, 8)):
+        t = np.linspace(0, 1, 40)
+        spread = (x0 - 0.5) * 0.9
+        x = x0 + spread * t + 0.04 * np.sin(6 * t + index)
+        y = 0.46 - 0.40 * t
+        axis.plot(x, y, color=color, lw=3.2 * k, solid_capstyle="round", zorder=1)
+    axis.add_patch(Ellipse((0.5, 0.66), 0.50, 0.56, color=color, zorder=2))
+    for eye_x in (0.41, 0.59):
+        axis.add_patch(Circle((eye_x, 0.60), 0.065, color="white", zorder=3))
+        axis.add_patch(Circle((eye_x, 0.59), 0.03, color=COLORS["icon_eye"], zorder=4))
+
+
+def _transfer_acorn_worm(axis: plt.Axes, color: str) -> None:
+    """Acorn worm: proboscis, collar and a tapering trunk with gill slits."""
+    from matplotlib.patches import Ellipse
+
+    k = _transfer_stroke(axis)
+    t = np.linspace(0, 1, 120)
+    x = 0.34 + 0.62 * t
+    y = 0.5 + 0.10 * np.sin(2.6 * np.pi * t) * t
+    for index in range(len(t) - 1):
+        axis.plot(x[index:index + 2], y[index:index + 2], color=color, lw=(7.5 - 5.5 * t[index]) * k,
+                  solid_capstyle="round", zorder=1)
+    axis.add_patch(FancyBboxPatch((0.22, 0.42), 0.12, 0.16, boxstyle="round,pad=0.01,rounding_size=0.04",
+                                  color=color, alpha=0.75, zorder=2))
+    axis.add_patch(Ellipse((0.13, 0.5), 0.20, 0.15, color=color, zorder=3))
+    for gill_x in (0.40, 0.45, 0.50):
+        axis.plot([gill_x, gill_x], [0.455, 0.545], color="white", lw=0.8 * k, zorder=4)
+
+
+def _transfer_sea_urchin(axis: plt.Axes, color: str) -> None:
+    """Sea urchin: round test with spines and five-fold rows of dots."""
+    k = _transfer_stroke(axis)
+    for angle in np.linspace(0, 2 * np.pi, 30, endpoint=False):
+        r1, r2 = 0.20, 0.46 if int(angle * 10) % 2 else 0.40
+        axis.plot([0.5 + r1 * np.cos(angle), 0.5 + r2 * np.cos(angle)],
+                  [0.5 + r1 * np.sin(angle), 0.5 + r2 * np.sin(angle)],
+                  color=color, lw=1.1 * k, solid_capstyle="round", zorder=1)
+    axis.add_patch(Circle((0.5, 0.5), 0.23, color=color, zorder=2))
+    for angle in np.linspace(0, 2 * np.pi, 5, endpoint=False):
+        for radius in (0.07, 0.14):
+            axis.add_patch(Circle((0.5 + radius * np.cos(angle + np.pi / 2), 0.5 + radius * np.sin(angle + np.pi / 2)),
+                                  0.018, color="white", alpha=0.85, zorder=3))
+
+
+def _transfer_icon(
+    figure: plt.Figure, species: str, x_in: float, y_in: float, width_in: float, color: str | None = None
+) -> plt.Axes:
+    """The animal's icon centred at (x_in, y_in) inches from the figure's lower left corner, width_in wide; drawn in
+    the animal's colour unless `color` is given."""
+    fig_w, fig_h = figure.get_figwidth(), figure.get_figheight()
+    axis = figure.add_axes([(x_in - width_in / 2) / fig_w, (y_in - width_in / 2) / fig_h, width_in / fig_w,
+                            width_in / fig_h])
+    axis.set_zorder(5)
+    axis.set_xlim(0, 1)
+    axis.set_ylim(0, 1)
+    axis.set_aspect("equal")
+    axis.axis("off")
+    draw = {"Octopus": _transfer_octopus, "Ptychodera": _transfer_acorn_worm,
+            "Strongylocentrotus": _transfer_sea_urchin}[species]
+    draw(axis, color or COLORS[_TRANSFER_SPECIES_COLOR[species]])
+    return axis
 
 
 def figure4(output: Path, source: Path) -> None:
+    """Held-out test of the selected predictor against AdarEdit (A-D) and its transfer to other animals without
+    retraining (E)."""
     metrics, confidence, transitions, _matched = final_tables(source)
     nonhuman = nonhuman_transfer_table(source)
-    figure = plt.figure(figsize=(7.0, 7.0))
-    grid = figure.add_gridspec(
-        3, 2, height_ratios=[1.0, 0.86, 0.88], hspace=0.55, wspace=0.42
-    )
-    ax_a = figure.add_subplot(grid[0, 0])
-    ax_b = figure.add_subplot(grid[0, 1])
-    ax_c = figure.add_subplot(grid[1, 0])
-    ax_d = figure.add_subplot(grid[1, 1])
-    ax_e = figure.add_subplot(grid[2, 0])
-    ax_f = figure.add_subplot(grid[2, 1])
 
-    panel_label(ax_a, "A")
-    metric_colors = {
-        "auroc": COLORS["blue"],
-        "auprc": COLORS["teal"],
-        "f1": COLORS["green"],
+    width = MAIN_FIGURE_PRINT_FRACTION["figure4_locked_validation"] * TEXTWIDTH_IN
+    ink = COLORS["text"]
+    selected, gray = COLORS["green"], COLORS["model_adaredit"]  # the selected predictor is green, as in panel B
+    gray_text = _readable(gray, "#FFFFFF")
+    sizes = dict(title=8.8, letter=11, tick=7.0, category=7.3, label=7.5, key=7.0, delta=7.3, header=7.0)
+    model_ms, metric_ms = 5.3, 4.3
+    metric_style = {  # colour and marker both code the metric; squares and diamonds drawn smaller to read as equal
+        "auroc": ("AUROC", COLORS["metric_auroc"], "o", metric_ms),
+        "auprc": ("AUPRC", COLORS["metric_auprc"], "s", metric_ms * 0.9),
+        "f1": ("F1", COLORS["metric_f1"], "D", metric_ms * 0.8),
     }
+    own_icon_in = 0.21  # AdarEdit trained on that animal: the animal drawn in AdarEdit's grey
+
+    # Layout in inches from the top: A | B, C | D, then E at full width. Rows: heading, key, axes.
+    row1_title = 0.06 + 0.15
+    row1_key = row1_title + 0.20
+    row1_top = row1_key + 0.13
+    row1_bottom = row1_top + 1.70
+    row2_title = row1_bottom + 0.50 + 0.24
+    row2_bottom = row2_title + 0.20 + 0.13 + 1.42
+    row3_title = row2_bottom + 0.36 + 0.24
+    row3_key = row3_title + 0.20
+    row3_top = row3_key + 0.15
+    row3_bottom = row3_top + 1.02
+    height = row3_bottom + 0.38
+    left_x, left_w, right_x, right_w = 0.98, 2.40, 4.56, 2.42  # axes of A, C | B, D
+    letter_x, title_x = 0.03, 0.27  # headings of the left column (A, C) and of E
+    right_letter_x, right_title_x = 3.66, 3.90  # headings of the right column (B, D)
+    e_x, e_w = 1.62, 6.20 - 1.62  # E's axes
+    e_icon_x, e_name_x, e_delta_x = 0.19, 0.37, 6.64
+
+    figure = plt.figure(figsize=(width, height))
+    canvas = figure.add_axes((0, 0, 1, 1), zorder=-1)
+    canvas.set_xlim(0, width)
+    canvas.set_ylim(0, height)
+    canvas.axis("off")
+
+    def axes_at(x: float, top: float, w: float, bottom: float) -> plt.Axes:
+        return figure.add_axes([x / width, (height - bottom) / height, w / width, (bottom - top) / height])
+
+    def to_in(axis: plt.Axes, x: float, y: float) -> tuple[float, float]:
+        px = axis.transData.transform((x, y))
+        return px[0] / figure.dpi, px[1] / figure.dpi
+
+    def heading(y_top: float, letter: str, title: str, at: tuple[float, float] = (letter_x, title_x)) -> None:
+        canvas.text(at[0], height - y_top, letter, fontsize=sizes["letter"], fontweight="bold", ha="left",
+                    va="baseline", color=ink)
+        canvas.text(at[1], height - y_top, title, fontsize=sizes["title"], ha="left", va="baseline", color=ink)
+
+    def key_row(y_top: float, items: list) -> None:
+        """One unframed row of key entries, left to right: each item draws its handle and returns its width."""
+        x, y = title_x, height - y_top
+        for handle, label in items:
+            handle_w = handle(x, y)
+            text = canvas.text(x + handle_w + 0.05, y, label, ha="left", va="center", fontsize=sizes["key"], color=ink)
+            x += handle_w + 0.05 + text.get_window_extent().width / figure.dpi + 0.24
+
+    def metric_handle(metric: str):
+        _, color, marker, size = metric_style[metric]
+
+        def draw(x: float, y: float) -> float:
+            canvas.plot([x, x + 0.17], [y, y], color=color, lw=0.9, solid_capstyle="butt")
+            canvas.plot(x + 0.085, y, ls="none", marker=marker, ms=size, color=color)
+            return 0.17
+
+        return draw
+
+    def model_mark(axis: plt.Axes, x, y, model: str) -> None:
+        """AdarEdit: hollow grey circle (white face hides the line), under the selected predictor's green dot, so
+        both stay visible where they nearly coincide."""
+        if model == "adaredit":
+            axis.plot(x, y, ls="none", marker="o", ms=model_ms, mfc="white", mec=gray, mew=1.15, zorder=3)
+        else:
+            # the same dot as panel B's scatter (s=24 points squared, edge 1 pt in the face colour)
+            axis.plot(x, y, ls="none", marker="o", ms=np.sqrt(24), mfc=selected, mec=selected, mew=1.0, zorder=4)
+
+    def model_handle(model: str):
+        def draw(x: float, y: float) -> float:
+            model_mark(canvas, x + 0.05, y, model)
+            return 0.10
+
+        return draw
+
+    def own_handle(x: float, y: float) -> float:
+        for index, species in enumerate(NONHUMAN_ANIMALS):
+            _transfer_icon(figure, species, x + 0.075 + 0.155 * index, y, 0.145, color=gray)
+        return 0.455
+
+    def data_axes(axis: plt.Axes) -> None:
+        """Bottom spine only, light vertical grid behind the data, ink ticks."""
+        axis.spines[["top", "right"]].set_visible(False)
+        for side in ("left", "bottom"):
+            axis.spines[side].set_color(ink)
+            axis.spines[side].set_linewidth(0.7)
+        axis.tick_params(colors=ink, width=0.7, length=3)
+        axis.grid(axis="x", color=COLORS["grid"], lw=0.8)
+        axis.set_axisbelow(True)
+        axis.patch.set_visible(False)  # the bands drawn behind E's rows show through
+        axis.spines["left"].set_visible(False)
+
+    def check_range(values, low: float, high: float, panel: str) -> None:
+        values = np.asarray(values, float)
+        if values.min() < low or values.max() > high:
+            raise RuntimeError(f"figure4 panel {panel}: values outside the axis range [{low}, {high}]")
+
+    ax_a = axes_at(left_x, row1_top, left_w, row1_bottom)
+    row2_top = row2_title + 0.18  # C and D have no key row
+    ax_b = axes_at(right_x, row1_top, right_w, row1_bottom)
+    ax_c = axes_at(left_x, row2_top, left_w, row2_bottom)
+    ax_d = axes_at(right_x, row2_top, right_w, row2_bottom)
+    ax_e = axes_at(e_x, row3_top, e_w, row3_bottom)
+
+    # A: selected predictor minus AdarEdit per endpoint (median, 95% pair-clustered interval), one mark per metric.
     positions = np.arange(len(CONTEXTS))
-    for offset, metric in zip([-0.18, 0, 0.18], ["auroc", "auprc", "f1"]):
-        subset = (
-            confidence[confidence.metric == metric].set_index("context").loc[CONTEXTS]
-        )
+    for offset, metric in zip((-0.24, 0.0, 0.24), ("auroc", "auprc", "f1")):
+        _, color, marker, size = metric_style[metric]
+        subset = confidence[confidence.metric == metric].set_index("context").loc[CONTEXTS]
+        check_range(100 * subset[["lower", "upper"]].to_numpy(), -0.5, 10.8, "A")
         ax_a.errorbar(
             100 * subset["median"],
             positions + offset,
-            xerr=np.vstack(
-                [
-                    100 * (subset["median"] - subset["lower"]),
-                    100 * (subset["upper"] - subset["median"]),
-                ]
-            ),
-            fmt="o",
-            ms=4.8,
-            capsize=2,
-            color=metric_colors[metric],
-            label=metric.upper(),
+            xerr=np.vstack([100 * (subset["median"] - subset["lower"]), 100 * (subset["upper"] - subset["median"])]),
+            fmt=marker, ms=size, color=color, ecolor=color, elinewidth=0.9, capsize=1.6, capthick=0.9, zorder=3,
         )
-    ax_a.axvline(0, color=COLORS["ink"], lw=0.8)
+    ax_a.axvline(0, color=ink, lw=0.8, zorder=2)
+    data_axes(ax_a)
     ax_a.set_yticks(positions, [CONTEXT_LABELS[x] for x in CONTEXTS])
-    ax_a.invert_yaxis()
-    ax_a.set_xlabel("Selected predictor − AdarEdit\n(points; 95% pair-clustered CI)")
-    ax_a.set_title(
-        "Frozen canonical held-out evaluation",
-        loc="left",
-        fontweight="bold",
-    )
-    ax_a.legend(  # half width: one column at the upper right
-        frameon=False,
-        ncol=1,
-        loc="upper right",
-        fontsize=6.2,
-        borderaxespad=0.2,
-        handletextpad=0.35,
-        labelspacing=0.3,
-    )
-    clean_axis(ax_a)
+    ax_a.tick_params(axis="y", length=0, pad=4, labelsize=sizes["category"], labelcolor=ink)
+    ax_a.tick_params(axis="x", labelsize=sizes["tick"])
+    ax_a.set_ylim(4.55, -0.55)
+    ax_a.set_xlim(-0.5, 10.8)
+    ax_a.set_xticks([0, 2, 4, 6, 8, 10])
+    ax_a.set_xlabel("Selected predictor − AdarEdit\n(points; 95% pair-clustered CI)", fontsize=sizes["label"],
+                    color=ink, labelpad=3)
 
-    panel_label(ax_b, "B")
     base = (
         metrics[metrics.model == sources.TEST_BASELINE]
         .set_index("context")
@@ -2542,7 +2672,6 @@ def figure4(output: Path, source: Path) -> None:
     f1_values = np.concatenate([base.f1.to_numpy(), cand.f1.to_numpy()])  # limits follow the data
     ax_b.set_xlim(np.floor(100 * f1_values.min() - 1.0) / 100, f1_values.max() + 0.008)
     ax_b.set_xlabel("F1")
-    ax_b.set_title("Absolute held-out F1", loc="left", fontweight="bold")
     ax_b.set_ylim(4.3, -0.85)
     ax_b.legend(
         frameon=False,
@@ -2555,7 +2684,6 @@ def figure4(output: Path, source: Path) -> None:
     )
     clean_axis(ax_b)
 
-    panel_label(ax_c, "C")
     brier = confidence[confidence.metric == "brier"].set_index("context").loc[CONTEXTS]
     reduction = -brier["median"]
     ax_c.errorbar(
@@ -2576,11 +2704,9 @@ def figure4(output: Path, source: Path) -> None:
     ax_c.set_xticks(np.arange(0.0, top + step / 2, step))
     ax_c.set_xlim(-0.1 * step, top)
     ax_c.set_xlabel("Brier-score reduction (95% pair-clustered CI)")
-    ax_c.set_title("Probability error decreases", loc="left", fontweight="bold")
     ax_c.set_ylim(4.3, -0.85)
     clean_axis(ax_c)
 
-    panel_label(ax_d, "D")
     transitions = transitions.set_index("context").loc[CONTEXTS]
     ax_d.barh(
         y - 0.15,
@@ -2599,7 +2725,6 @@ def figure4(output: Path, source: Path) -> None:
     ax_d.set_yticks(y, [CONTEXT_LABELS[x] for x in CONTEXTS])
     ax_d.invert_yaxis()
     ax_d.set_xlabel("Sites (%) at frozen threshold")
-    ax_d.set_title("FP rescue exceeds TP damage", loc="left", fontweight="bold")
     ax_d.legend(
         frameon=False,
         loc="lower right",
@@ -2610,118 +2735,63 @@ def figure4(output: Path, source: Path) -> None:
     clean_axis(ax_d)
     d_high = 100 * float(max(transitions.fp_rescue_rate.max(), transitions.tp_damage_rate.max()))
     ax_d.set_xlim(0, 10 * np.ceil(d_high / 10) + 20)  # room for the lower-right legend beside the bottom bars
+    ax_d.set_xticks(np.arange(0, ax_d.get_xlim()[1] + 5, 10))  # a tick every 10 points at any panel width
 
-    panel_label(ax_e, "E")
-    ax_e.set_axis_off()
-    ax_e.set_title("Present recoverability boundary", loc="left", fontweight="bold")
-    boundary = [
-        (
-            0.70,
-            "Recoverable",
-            "whole-duplex signal\ntarget-centered signal",
-            COLORS["green"],
-            COLORS["pale_green"],
-        ),
-        (
-            0.41,
-            "Partially recoverable",
-            "pair-level propensity\ncross-context transfer",
-            COLORS["amber"],
-            COLORS["pale_amber"],
-        ),
-        (
-            0.12,
-            "Unmeasured at matched scale",
-            "cell/donor state · in vivo fold\nregulator exposure",
-            COLORS["purple"],
-            "#F1EDF7",
-        ),
-    ]
-    for y0, title, detail, color, fill in boundary:
-        ax_e.add_patch(
-            plt.Rectangle(
-                (0.02, y0),
-                0.96,
-                0.235,
-                facecolor=fill,
-                edgecolor="none",
-                zorder=0,
-            )
-        )
-        ax_e.plot(
-            [0.02, 0.98],
-            [y0 + 0.235, y0 + 0.235],
-            color=color,
-            lw=0.72,
-            alpha=0.55,
-            solid_capstyle="butt",
-            zorder=2,
-        )
-        ax_e.add_patch(
-            plt.Rectangle(
-                (0.033, y0 + 0.026),
-                0.010,
-                0.183,
-                facecolor=color,
-                edgecolor="none",
-                zorder=2,
-            )
-        )
-        ax_e.plot(
-            [0.735, 0.735],
-            [y0 + 0.028, y0 + 0.207],
-            color="#CFD8DC",
-            lw=0.55,
-            zorder=2,
-        )
-        ax_e.text(
-            0.070,
-            y0 + 0.182,
-            title.upper(),
-            ha="left",
-            va="center",
-            fontsize=6.4,
-            color=color,
-            fontweight="bold",
-            zorder=3,
-        )
-        ax_e.text(
-            0.070,
-            y0 + 0.095,
-            detail,
-            ha="left",
-            va="center",
-            fontsize=5.9,
-            color=COLORS["ink"],
-            linespacing=1.18,
-            zorder=3,
-        )
+    heading(row1_title, "A", "Frozen canonical held-out evaluation")
+    heading(row1_title, "B", "Absolute held-out F1", at=(right_letter_x, right_title_x))
+    heading(row2_title, "C", "Probability error decreases")
+    heading(row2_title, "D", "FP rescue exceeds TP damage", at=(right_letter_x, right_title_x))
+    heading(row3_title, "E", "Transfer to other animals without retraining")
+    key_row(row1_key, [(metric_handle(m), metric_style[m][0]) for m in ("auroc", "auprc", "f1")])
+    key_row(row3_key, [(model_handle("adaredit"), "AdarEdit (Bio-aware)"),
+                       (model_handle("selected"), "Selected predictor"),
+                       (own_handle, "AdarEdit trained on that animal")])
 
-    add_asset(
-        ax_e,
-        "rna_substrate_editorial",
-        (0.755, 0.725, 0.205, 0.170),
-        alpha=0.98,
-        zorder=2,
-    )
-    add_asset(
-        ax_e,
-        "substrate_organization",
-        (0.755, 0.435, 0.205, 0.175),
-        alpha=0.98,
-        zorder=2,
-    )
-    add_asset(
-        ax_e,
-        "matched_cell_state",
-        (0.775, 0.135, 0.165, 0.190),
-        alpha=0.94,
-        zorder=2,
-    )
-    ax_e.set_xlim(0, 1)
-    ax_e.set_ylim(0, 1)
-    draw_nonhuman_transfer(ax_f, nonhuman)
-    figure.subplots_adjust(left=0.12, right=0.99, top=0.97, bottom=0.07)
+    # E: the artery-trained selected predictor and AdarEdit on each animal's test set; the animal's own AdarEdit is
+    # the animal's icon in grey; right column = difference from AdarEdit in AUROC points (bold: the 95%
+    # region-bootstrap interval excludes zero).
+    low = np.floor(100 * min(nonhuman.adaredit_human_auroc.min(), nonhuman.selected_auroc.min(),
+                             nonhuman.adaredit_own_auroc.min()) - 1.0) / 100
+    high = 0.905
+    check_range(nonhuman[["adaredit_human_auroc", "selected_auroc", "adaredit_own_auroc"]].to_numpy(), low, high, "E")
+    per_in = (high - low) / e_w  # AUROC per inch
+    for index, row in nonhuman.iterrows():
+        a, b, own = row.adaredit_human_auroc, row.selected_auroc, row.adaredit_own_auroc
+        gap = (own_icon_in / 2 + 0.03) * per_in
+        if min(a, b) < own < max(a, b):  # the line leaves the grey icon a clear gap
+            segments = [(min(a, b), own - gap), (own + gap, max(a, b))]
+        else:
+            segments = [(a, b)]
+        for x0, x1 in segments:
+            ax_e.plot([x0, x1], [index, index], color=COLORS["dumbbell_line"], lw=1.8, zorder=1, solid_capstyle="butt")
+        model_mark(ax_e, row.selected_auroc, index, "selected")
+        model_mark(ax_e, row.adaredit_human_auroc, index, "adaredit")
+    data_axes(ax_e)
+    ax_e.set_xlim(low, high)
+    ax_e.set_ylim(len(nonhuman) - 0.5, -0.62)
+    ax_e.set_yticks([])
+    ax_e.set_xticks(list(np.arange(np.ceil(low * 50) / 50, high, 0.02)))
+    ax_e.tick_params(axis="x", labelsize=sizes["tick"])
+    ax_e.spines["bottom"].set_bounds(low, high)
+    ax_e.set_xlabel("AUROC on nonhuman test sets", fontsize=sizes["label"], color=ink, labelpad=3)
+
+    row_h = abs(to_in(ax_e, low, 1)[1] - to_in(ax_e, low, 0)[1])
+    for index, row in nonhuman.iterrows():
+        _, y_row = to_in(ax_e, low, index)
+        canvas.add_patch(plt.Rectangle((0.03, y_row - 0.39 * row_h), width - 0.06, 0.78 * row_h,
+                                       facecolor=COLORS["band_nonhuman"], edgecolor="none", zorder=0))
+        _transfer_icon(figure, row.species, e_icon_x, y_row, 0.25)
+        canvas.text(e_name_x, y_row, _TRANSFER_COMMON_NAME[row.species], ha="left", va="center",
+                    fontsize=sizes["category"], color=ink)
+        x_own, _ = to_in(ax_e, row.adaredit_own_auroc, index)
+        _transfer_icon(figure, row.species, x_own, y_row, own_icon_in, color=gray)
+        better = row.verdict == "BEATS"
+        canvas.text(e_delta_x, y_row, f"{100 * row.delta:+.1f}", ha="center", va="center", fontsize=sizes["delta"],
+                    color=_readable(selected, COLORS["band_nonhuman"]) if better else gray_text,
+                    fontweight="bold" if better else "normal")
+    _, y_first = to_in(ax_e, low, 0)
+    canvas.text(e_delta_x, y_first + 0.39 * row_h + 0.085, "Δ points", ha="center", va="bottom",
+                fontsize=sizes["header"], color=ink)
     save(figure, output, "figure4_locked_validation")
 
 
