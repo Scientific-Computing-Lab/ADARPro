@@ -18,7 +18,7 @@ import pandas as pd
 from matplotlib.colors import Normalize
 from matplotlib.legend_handler import HandlerTuple
 from matplotlib.lines import Line2D
-from matplotlib.patches import Circle, FancyArrow, FancyArrowPatch, FancyBboxPatch, Patch, Polygon, Rectangle
+from matplotlib.patches import Arc, Circle, FancyArrow, FancyArrowPatch, FancyBboxPatch, Patch, Polygon, Rectangle
 import paper_sources as sources
 from paper_licensed_art import embed_licensed_art
 from paper_vector_diagrams import context as draw_context_art
@@ -63,6 +63,14 @@ COLORS = {
     "flow_arrow": "#D5D9DD",
     "rule": "#8A8A8A",
     "edge_light": "#C9CFD4",
+    "loop_card_bar": "#4A4F55",
+    "loop_card_title": "#3B3E46",
+    "loop_rung": "#B9C3CA",
+    "loop_fold_idle": "#DCE6E8",
+    "final_evaluation": "#2E3338",
+    "final_evaluation_text": "#D5D9DD",
+    "final_evaluation_strand": "#9DB3D9",
+    "final_evaluation_strand_2": "#7FC7C9",
     # Figure 2: validation split (a lighter step of the development teal) and the held-out test.
     "teal_light": "#5FB0B2",
     "held_out": "#2E3338",
@@ -409,9 +417,10 @@ def benchmark_split_table(source: Path) -> pd.DataFrame:
     return result
 
 
-# Figure 1 (search space). Panel A: the five questions the search asks, as cards. Panel B: the test protocol every
-# idea went through, the tested ideas per scale with their outcome, and the verdict. Scale colours are chosen to stay
-# clear of the outcome colours (green / amber / red / gray), which keep their meaning across the paper.
+# Figure 1 (search space). Panel A: the five questions the search asks, as cards. Panel B: the search loop inside the
+# investigator-set bounds, then the frozen predictor and the held-out evaluation. Panel C: the tested ideas per scale
+# with their outcome, and the verdict. Scale colours are chosen to stay clear of the outcome colours
+# (green / amber / red / gray), which keep their meaning across the paper.
 SEARCH_SCALES = ["substrate", "context", "target", "dependence", "modeling"]
 SEARCH_OUTCOME_COLORS = {
     "positive": COLORS["green"],
@@ -426,12 +435,6 @@ SEARCH_CARDS = {  # card title (two lines), question
     "dependence": ("STATISTICAL\nDEPENDENCE", "Sites in one duplex\nare not independent"),
     "modeling": ("MODELING\nSEARCH", "Does a bigger or richer\nmodel help?"),
 }
-SEARCH_TESTS = [
-    "Sequence–structure\nreference",
-    "Pair-disjoint\ndevelopment",
-    "Same-fold +\nmatched controls",
-    "Effect +\nuncertainty",
-]
 SEARCH_LANES = {  # tested ideas per scale, ordered by outcome; * = exploratory screen
     "substrate": [
         ("positive", "Sequence +\npredicted fold"),
@@ -497,6 +500,15 @@ SEARCH_LEGEND = [
     ("unsupported", "unsupported formulation"),
     ("deferred", "matched data unavailable"),
 ]
+SEARCH_LOOP_BOUNDS = "Investigators set objectives, fixed split and references, follow-up conditions"
+SEARCH_LOOP_STEPS = [  # step name, its two lines (hand-set breaks)
+    ("PRIORITIZE", "Rationale +\ncompatible data\nPotential added\ninformation"),
+    ("TEST", "Development\ncomparisons\nPair-grouped design"),
+    ("COMPARE", "Matched reference\n+ controls\nPair-level uncertainty"),
+    ("UPDATE", "Retain findings\nand limits\nRevise, stop or defer"),
+]
+SEARCH_LOOP_DECISIONS = [("positive", "Retain"), ("limited", "Revise"), ("deferred", "Defer")]
+SEARCH_LOOP_RETURN = "Choose the next informative comparison"
 
 
 def _mix_white(color: str, amount: float) -> str:
@@ -530,7 +542,8 @@ def _readable(color: str, background: str, target: float = 4.5) -> str:
 
 
 def figure_search_space(output: Path, source: Path) -> None:
-    """Render the searched information scales (A) and the tested ideas with their outcomes and verdicts (B)."""
+    """Render the searched information scales (A), the search loop within investigator-set bounds (B), and the
+    tested ideas with their outcomes and verdicts (C)."""
     coverage = pd.read_csv(source / "search_space_coverage.csv")
     required_scales = {
         "Intrinsic substrate",
@@ -553,13 +566,13 @@ def figure_search_space(output: Path, source: Path) -> None:
     margin, card_gap, group_gap = 0.04, 0.07, 0.17
     card_w = (width - 2 * margin - 3 * card_gap - group_gap) / 5
     a_head, art_h, b_head = 0.52, 0.66, 0.58
-    col_x, col_w, arrow_w = 0.04, 1.06, 0.20
-    lane_x = col_x + col_w + 0.04 + arrow_w + 0.04
+    arrow_w, lane_x = 0.20, 0.04
+    loop_h = 1.86
     end_x = 5.40
     lane_w = end_x - 0.04 - arrow_w - 0.04 - lane_x
     end_w = width - 0.04 - end_x
     lane_title_w, per_row, row_h = 0.86, 3, 0.29
-    chip_size, test_size, verdict_size, lane_title_size = 6.2, 6.9, 6.1, 6.4
+    chip_size, verdict_size, lane_title_size = 6.2, 6.1, 6.4
     box_gap, panel_gap = 0.13, 0.14
     group_label_size, card_title_size, question_size = 8.2, 7.1, 6.6
 
@@ -612,7 +625,7 @@ def figure_search_space(output: Path, source: Path) -> None:
     legend_widths = [text_width(label, 6.2) for _, label in SEARCH_LEGEND]
     plt.close(probe)
     b_height = b_head + body + 0.30
-    height = a_height + panel_gap + b_height
+    height = a_height + panel_gap + loop_h + panel_gap + b_height
 
     figure = plt.figure(figsize=(width, height))
     ax = figure.add_axes((0, 0, 1, 1))
@@ -638,17 +651,18 @@ def figure_search_space(output: Path, source: Path) -> None:
         else:
             ax.plot(x, y, marker="o", ms=size, mfc="white", mec=color, mew=0.9, zorder=5)
 
-    def flow_arrow(x: float, y_top: float, y_bottom: float, notch: float = 0.45) -> None:
+    def flow_arrow(x: float, y_top: float, y_bottom: float, notch: float = 0.45, w: float | None = None) -> None:
+        w = arrow_w if w is None else w
         y_mid = (y_top + y_bottom) / 2
         ax.add_patch(
             Polygon(
                 [
                     (x, y_top),
-                    (x + arrow_w * (1 - notch), y_top),
-                    (x + arrow_w, y_mid),
-                    (x + arrow_w * (1 - notch), y_bottom),
+                    (x + w * (1 - notch), y_top),
+                    (x + w, y_mid),
+                    (x + w * (1 - notch), y_bottom),
                     (x, y_bottom),
-                    (x + arrow_w * notch, y_mid),
+                    (x + w * notch, y_mid),
                 ],
                 closed=True,
                 facecolor=COLORS["flow_arrow"],
@@ -713,31 +727,135 @@ def figure_search_space(output: Path, source: Path) -> None:
         y -= line_height(question_size, 2, 1.22) + 0.06
         picture(key, x + pad, y - art_h, card_w - 2 * pad, art_h)
 
-    # Panel B: test protocol -> findings per scale -> verdict.
-    b_top = height - a_height - panel_gap
-    heading(b_top, "B", "Controlled comparisons organize the retained evidence")
+    # Panel B: the search loop inside the investigator-set bounds; after development, freeze and evaluate once.
+    loop_top = height - a_height - panel_gap
+    heading(loop_top, "B", "An agentic search within investigator-defined bounds")
+    teal, step_arrow, rung = COLORS["teal"], COLORS["separator"], COLORS["loop_rung"]
+    step_fill, card_bar, card_title = COLORS["step"], COLORS["loop_card_bar"], COLORS["loop_card_title"]
+
+    def arrow(start: tuple, end: tuple, color: str = step_arrow, lw: float = 1.0, scale: float = 8.0) -> None:
+        ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>", mutation_scale=scale, color=color, lw=lw, zorder=4,
+                                     shrinkA=0, shrinkB=0))
+
+    def mini_duplex(x0: float, x1: float, y: float, gap: float, lw: float, top: str | None = None,
+                    bottom: str | None = None) -> None:
+        n = max(3, int((x1 - x0) / 0.045))
+        for i in range(n):
+            u = x0 + (i + 0.5) * (x1 - x0) / n
+            ax.plot([u, u], [y - gap / 2, y + gap / 2], color=rung, lw=0.6, zorder=2)
+        ax.plot([x0, x1], [y + gap / 2] * 2, color=top or scale_color["substrate"], lw=lw, solid_capstyle="round",
+                zorder=3)
+        ax.plot([x0, x1], [y - gap / 2] * 2, color=bottom or teal, lw=lw, solid_capstyle="round", zorder=3)
+
+    def icon_prioritize(cx: float, cy: float, s: float) -> None:  # the five axes of A feed the next question
+        qx, r = cx + 0.30 * s, 0.105 * s
+        for i, key in enumerate(SEARCH_SCALES):
+            y, color = cy + (0.15 - i * 0.075) * s, scale_color[key]
+            ax.plot(cx - 0.42 * s, y, marker="o", ms=3.6 * s, mfc="white", mec=color, mew=0.9, zorder=4)
+            ax.plot([cx - 0.40 * s, cx - 0.16 * s], [y, y], color=color, lw=1.0, zorder=3)
+            ax.plot([cx - 0.16 * s, cx - 0.04 * s, qx - r], [y, y, cy + (y - cy) * 0.35], color=COLORS["edge_light"],
+                    lw=0.6, zorder=2)
+        ax.add_patch(Circle((qx, cy), r, facecolor="white", edgecolor=teal, lw=1.3, zorder=4))
+        ax.text(qx, cy - 0.005, "?", ha="center", va="center", fontsize=10 * s, fontweight="bold", color=teal, zorder=5)
+
+    def icon_test(cx: float, cy: float, s: float) -> None:  # pair-grouped folds: each duplex is held out in one fold
+        for i, held in enumerate([0, 2, 4]):
+            y = cy + (0.12 - i * 0.12) * s
+            mini_duplex(cx - 0.50 * s, cx - 0.08 * s, y, 0.04 * s, 1.0)
+            ax.plot([cx - 0.05 * s, cx - 0.03 * s, cx - 0.03 * s, cx - 0.05 * s],
+                    [y + 0.03 * s, y + 0.03 * s, y - 0.03 * s, y - 0.03 * s], color=step_arrow, lw=0.6, zorder=3)
+            arrow((cx, y), (cx + 0.10 * s, y), lw=0.7, scale=5)
+            for j in range(5):
+                ax.add_patch(Rectangle((cx + (0.13 + j * 0.068) * s, y - 0.028 * s), 0.056 * s, 0.056 * s, lw=0,
+                                       facecolor=teal if j == held else COLORS["loop_fold_idle"], zorder=3))
+
+    def icon_compare(cx: float, cy: float, s: float) -> None:  # candidate vs matched reference: a difference
+        mini_duplex(cx - 0.50 * s, cx - 0.02 * s, cy + 0.02 * s, 0.07 * s, 1.4)
+        ax.plot(cx - 0.30 * s, cy + 0.055 * s, marker="o", ms=4.2 * s, mfc=COLORS["amber"], mec="white", mew=0.5,
+                zorder=5)
+        ax.plot([cx - 0.02 * s, cx + 0.06 * s, cx + 0.14 * s], [cy + 0.02 * s, cy + 0.02 * s, cy + 0.12 * s],
+                color=step_arrow, lw=0.8, zorder=3)
+        ax.plot([cx + 0.06 * s, cx + 0.14 * s], [cy + 0.02 * s, cy - 0.10 * s], color=step_arrow, lw=0.8, zorder=3)
+        ax.plot(cx + 0.14 * s, cy + 0.12 * s, marker="o", ms=3.8 * s, mfc=teal, mec=teal, zorder=5)
+        ax.plot(cx + 0.14 * s, cy - 0.10 * s, marker="o", ms=3.8 * s, mfc="white", mec=step_arrow, mew=0.8, zorder=5)
+        ax.plot([cx + 0.21 * s, cx + 0.24 * s, cx + 0.24 * s, cx + 0.21 * s],
+                [cy + 0.12 * s, cy + 0.12 * s, cy - 0.10 * s, cy - 0.10 * s], color=step_arrow, lw=0.7, zorder=3)
+        ax.text(cx + 0.32 * s, cy + 0.01 * s, "Δ", ha="center", va="center", fontsize=10 * s, color=teal, zorder=5)
+
+    def icon_update(cx: float, cy: float, s: float) -> None:  # the loop's decisions, in the outcome marks
+        for i, (kind, word) in enumerate(SEARCH_LOOP_DECISIONS):
+            x = cx + (-1 + i) * max(0.34, 0.36 * s)
+            outcome_mark(x, cy + 0.07 * s, kind, size=7.5 * s)
+            ax.text(x, cy - 0.09 * s, word, ha="center", va="center", fontsize=max(6.4, 6.8 * s), color=ink)
+
+    def icon_lock(cx: float, cy: float) -> None:
+        ax.add_patch(Arc((cx, cy + 0.045), 0.10, 0.13, theta1=0, theta2=180, color=ink, lw=1.1, zorder=6))
+        for u in (cx - 0.05, cx + 0.05):
+            ax.plot([u, u], [cy + 0.045, cy + 0.02], color=ink, lw=1.1, zorder=6)
+        ax.add_patch(FancyBboxPatch((cx - 0.075, cy - 0.10), 0.15, 0.12, boxstyle="round,pad=0,rounding_size=0.015",
+                                    facecolor="white", edgecolor=ink, lw=1.1, zorder=6))
+        ax.plot(cx, cy - 0.035, marker="o", ms=2.2, color=ink, zorder=7)
+        ax.plot([cx, cx], [cy - 0.04, cy - 0.07], color=ink, lw=0.9, zorder=7)
+
+    loop_x0, loop_x1, chevron_w = 0.04, 5.18, 0.16
+    step_w = (loop_x1 - loop_x0 - 3 * (chevron_w + 0.08)) / 4
+    loop_rule = loop_top - 0.50
+    group_label(loop_x0, loop_x1, loop_rule, SEARCH_LOOP_BOUNDS, group_label_size - 0.6)
+    after_x0, after_x1 = loop_x1 + 0.04 + 0.20 + 0.04, width - 0.04
+    group_label(after_x0, after_x1, loop_rule, "After development", group_label_size - 0.6)
+    step_top, step_h = loop_rule - 0.07, 1.06
+    step_bottom = step_top - step_h
+    centers = []
+    icons = [icon_prioritize, icon_test, icon_compare, icon_update]
+    for index, ((name, lines), icon) in enumerate(zip(SEARCH_LOOP_STEPS, icons)):
+        x = loop_x0 + index * (step_w + chevron_w + 0.08)
+        centers.append(x + step_w / 2)
+        rounded(x, step_bottom, step_w, step_h, step_fill)
+        ax.plot([x + 0.07, x + step_w - 0.07], [step_top - 0.06] * 2, color=card_bar, lw=2.0, solid_capstyle="round",
+                zorder=1)
+        ax.text(x + step_w / 2, step_top - 0.17, name, ha="center", va="center", fontsize=card_title_size,
+                fontweight="bold", color=card_title)
+        icon(x + step_w / 2, step_top - 0.42, 0.80)
+        ax.text(x + step_w / 2, step_top - 0.62, lines, ha="center", va="top", fontsize=6.4, color=ink,
+                linespacing=1.16)
+        if index < len(SEARCH_LOOP_STEPS) - 1:
+            flow_arrow(x + step_w + 0.04, step_top - 0.30, step_top - 0.54, w=chevron_w)
+    flow_arrow(loop_x1 + 0.04, step_top, step_bottom)
+
+    # After development: the selected predictor is frozen, then evaluated once on the held-out pairs.
+    box_h = (step_top - step_bottom - 0.10) / 2
+    rounded(after_x0, step_top - box_h, after_x1 - after_x0, box_h, step_fill, zorder=1)
+    icon_lock(after_x0 + 0.20, step_top - box_h / 2 + 0.01)
+    ax.text(after_x0 + 0.36, step_top - box_h / 2, "Freeze selected\npredictor", ha="left", va="center", fontsize=7.1,
+            fontweight="bold", color=ink, linespacing=1.15)
+    middle = (after_x0 + after_x1) / 2
+    arrow((middle, step_top - box_h - 0.012), (middle, step_top - box_h - 0.088), lw=0.9, scale=6)
+    rounded(after_x0, step_bottom, after_x1 - after_x0, box_h, COLORS["final_evaluation"], zorder=1)
+    for i in range(3):
+        mini_duplex(after_x0 + 0.08, after_x0 + 0.32, step_bottom + box_h / 2 + 0.075 - i * 0.075, 0.03, 0.9,
+                    top=COLORS["final_evaluation_strand"], bottom=COLORS["final_evaluation_strand_2"])
+    ax.text(after_x0 + 0.38, step_bottom + box_h / 2 + 0.065, "Held-out\nevaluation", ha="left", va="center",
+            fontsize=7.1, fontweight="bold", color="white", linespacing=1.1)
+    ax.text(after_x0 + 0.38, step_bottom + box_h / 2 - 0.115, "No test-based selection", ha="left", va="center",
+            fontsize=6.2, color=COLORS["final_evaluation_text"])
+
+    # The return path: from Update back to Prioritize.
+    y_return, gap_w = loop_top - loop_h + 0.10, 2.32
+    mid = (centers[3] + centers[0]) / 2
+    ax.plot([centers[3], centers[3], mid + gap_w / 2], [step_bottom - 0.01, y_return, y_return], color=teal, lw=1.2,
+            zorder=3, solid_joinstyle="miter", solid_capstyle="butt")
+    ax.plot([mid - gap_w / 2, centers[0]], [y_return, y_return], color=teal, lw=1.2, zorder=3, solid_capstyle="butt")
+    ax.plot([centers[0], centers[0]], [y_return, y_return + 1.2 / 144], color=teal, lw=1.2, zorder=3)
+    arrow((centers[0], y_return), (centers[0], step_bottom - 0.005), color=teal, lw=1.2, scale=8.0)
+    ax.text(mid, y_return, SEARCH_LOOP_RETURN, ha="center", va="center", fontsize=7.0, color=teal, fontweight="bold")
+
+    # Panel C: findings per scale -> verdict.
+    b_top = loop_top - loop_h - panel_gap
+    heading(b_top, "C", "Controlled comparisons organize the retained evidence")
     top, bottom = b_top - b_head, b_top - b_head - body
     rule = b_top - b_head + 0.12
-    group_label(col_x, col_x + col_w, rule, "Test protocol", group_label_size - 0.6)
     group_label(lane_x, lane_x + lane_w, rule, "Findings", group_label_size - 0.6)
     group_label(end_x, width - 0.04, rule, "Verdict", group_label_size - 0.6)
-
-    step_h = 0.46
-    step_gap = (body - 4 * step_h) / 3
-    y = top
-    for index, name in enumerate(SEARCH_TESTS):
-        rounded(col_x, y - step_h, col_w, step_h, COLORS["step"])
-        ax.text(col_x + col_w / 2, y - step_h / 2, name, ha="center", va="center", fontsize=test_size,
-                fontweight="bold", color=ink, linespacing=1.18)
-        if index < len(SEARCH_TESTS) - 1:
-            ax.annotate(
-                "",
-                xy=(col_x + col_w / 2, y - step_h - step_gap + 0.015),
-                xytext=(col_x + col_w / 2, y - step_h - 0.015),
-                arrowprops=dict(arrowstyle="-|>", color=COLORS["rule"], lw=0.8, mutation_scale=6),
-            )
-        y -= step_h + step_gap
-    flow_arrow(col_x + col_w + 0.04, top, bottom)
 
     y = top
     for key in SEARCH_SCALES:
