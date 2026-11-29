@@ -78,6 +78,13 @@ COLORS = {
     "tissue_muscle": "#009E73",
     "tissue_combined": "#3B3E46",
     "band_development": "#F4F4F4",
+    # Figure 5: one colour per metric, paired with a marker shape (AUROC circle, AUPRC square,
+    # F1 diamond); the small arrows under panel A's step notes; the neutral marker of panel D's tissue key.
+    "metric_auroc": "#222222",
+    "metric_auprc": "#E69F00",
+    "metric_f1": "#CC79A7",
+    "step_note_arrow": "#9A9A9A",
+    "key_marker": "#555555",
 }
 
 
@@ -1933,7 +1940,7 @@ def architecture_panel(axis: plt.Axes, spec: dict) -> None:
         )
         arrow((0.643, y - 0.02), (0.678, y - 0.02), color)
         text(0.700, y - 0.02, logit, 10, color)
-        text(0.700, y - 0.115, f"{seeds} seeds,\naveraged", 5.9, COLORS["gray"], linespacing=1.1)
+        text(0.700, y - 0.115, f"{seeds} training runs,\naveraged", 5.9, COLORS["gray"], linespacing=1.1)
         # each seed-averaged logit enters the second stage
         arrow((0.722, y - 0.02), (stage_left, 0.585 if y > 0.5 else 0.445), color)
     # The second stage: a logistic model on the two averaged logits and the log spacing.
@@ -1962,6 +1969,248 @@ def architecture_panel(axis: plt.Axes, spec: dict) -> None:
         6.6,
         COLORS["gray"],
     )
+
+
+# Figure 5, panels A-D: positions in inches (origin bottom-left) on a TEXTWIDTH_IN x 7.10 in canvas, drawn at print
+# size; type in points. Figure-level texts and key marks are placed in figure fractions, not inch offsets, so that
+# save()'s tight crop moves them together with the axes.
+_PRINCIPLES_HEIGHT_IN = 7.10
+_PRINCIPLES_AXES_IN = (2.62, 1.55)  # width, height of each of A-D
+_PRINCIPLES_COLUMNS_IN = (0.56, 4.38)  # left edge of the left (A, C) and right (B, D) axes
+_PRINCIPLES_LETTERS_IN = (0.02, 3.56)  # panel letters of the left and right column
+_PRINCIPLES_ROWS_IN = (7.10, 4.62)  # top of each row (letter line); the axes start 0.42 in lower
+_PRINCIPLES_E_TOP_IN = 2.00  # top of panel E (its letter and title)
+_PRINCIPLES_TYPE = {"tick": 6.9, "label": 7.2, "key": 6.6, "note": 6.4, "title": 8.8, "letter": 11}
+_PRINCIPLES_METRICS = {  # metric: printed name, colour, marker; colour and shape both code the metric
+    "auroc": ("AUROC", "metric_auroc", "o"),
+    "auprc": ("AUPRC", "metric_auprc", "s"),
+    "f1": ("F1", "metric_f1", "D"),
+}
+_PRINCIPLES_MARKER_PT = 3.9  # circle size; squares and diamonds are drawn smaller so the three read as equal
+# Panel E's printed geometry, in inches and points on the page: architecture_panel() is drawn on an axes that prints
+# at 5.0941 x 1.4401 in (the shape its two illustrations are fitted to), the axes is then widened to print at
+# 5.8500 x 1.7020 in, and every point size inside E (type, lines, dots, arrow heads) prints at 0.939 of its nominal
+# value. figure3() converts these to figure inches with the figure's print scale.
+_PRINCIPLES_E_FITTED_PRINT_IN = (5.0941, 1.4401)
+_PRINCIPLES_E_PRINT_IN = (5.8500, 1.7020)
+_PRINCIPLES_E_POINT_PRINT = 0.939
+
+
+def _principles_metric_style(metric: str) -> tuple[str, str, float]:
+    _, key, marker = _PRINCIPLES_METRICS[metric]
+    return COLORS[key], marker, _PRINCIPLES_MARKER_PT * {"o": 1.0, "s": 0.88, "D": 0.80}[marker]
+
+
+def _principles_data_axes(axis: plt.Axes) -> None:
+    """Left and bottom spines only, ink ticks and labels, no grid."""
+    axis.spines[["top", "right"]].set_visible(False)
+    for side in ("left", "bottom"):
+        axis.spines[side].set_color(COLORS["text"])
+        axis.spines[side].set_linewidth(0.7)
+    axis.tick_params(colors=COLORS["text"], width=0.7, length=3)
+    axis.set_axisbelow(True)
+    axis.patch.set_visible(False)
+    axis.tick_params(labelsize=_PRINCIPLES_TYPE["tick"])
+    for label in (axis.xaxis.label, axis.yaxis.label):
+        label.set_size(_PRINCIPLES_TYPE["label"])
+        label.set_color(COLORS["text"])
+
+
+def _principles_rect_in(axis: plt.Axes) -> tuple[float, float, float, float]:
+    """An axes' left, bottom, width and height in inches."""
+    box = axis.get_position()
+    width, height = axis.figure.get_size_inches()
+    return box.x0 * width, box.y0 * height, box.width * width, box.height * height
+
+
+def _principles_heading(figure: plt.Figure, x: float, y_top: float, letter: str, title: str) -> None:
+    """Panel letter and title; (x, y_top) in inches, placed in figure fractions."""
+    width, height = figure.get_size_inches()
+    figure.text(x / width, (y_top - 0.05) / height, letter, fontsize=_PRINCIPLES_TYPE["letter"], fontweight="bold",
+                ha="left", va="top", color=COLORS["text"])
+    figure.text((x + 0.24) / width, (y_top - 0.07) / height, title, fontsize=_PRINCIPLES_TYPE["title"], ha="left",
+                va="top", color=COLORS["text"])
+
+
+def _principles_key_row(figure: plt.Figure, x: float, y: float,
+                        items: list[tuple[str, str, str, float, str]]) -> None:
+    """A one-line key without a frame; (x, y) in inches, placed in figure fractions: items = (marker, face, edge,
+    size, label)."""
+    width, height = figure.get_size_inches()
+    renderer = figure.canvas.get_renderer()
+    for marker, face, edge, size, label in items:
+        figure.add_artist(plt.Line2D([(x + 0.05) / width], [y / height], transform=figure.transFigure, marker=marker,
+                                    ms=size, mfc=face, mec=edge, mew=0.9, ls="none", zorder=5))
+        text = figure.text((x + 0.12) / width, y / height, label, ha="left", va="center",
+                           fontsize=_PRINCIPLES_TYPE["key"], color=COLORS["text"])
+        x += 0.12 + text.get_window_extent(renderer).width / figure.dpi + 0.17
+
+
+def _principles_key_above(axis: plt.Axes, items: list[tuple[str, str, str, float, str]]) -> None:
+    x0, y0, _, height = _principles_rect_in(axis)
+    _principles_key_row(axis.figure, x0 - 0.04, y0 + height + 0.13, items)
+
+
+def _principles_metric_key(axis: plt.Axes) -> None:
+    items = []
+    for metric, (name, _, _) in _PRINCIPLES_METRICS.items():
+        color, marker, size = _principles_metric_style(metric)
+        items.append((marker, color, color, size, name))
+    _principles_key_above(axis, items)
+
+
+def _principles_arrow(axis: plt.Axes, x0: float, y0: float, x1: float, y1: float) -> None:
+    axis.annotate("", xy=(x1, y1), xytext=(x0, y0),
+                  arrowprops=dict(arrowstyle="-|>", color=COLORS["step_note_arrow"], lw=0.6, mutation_scale=5,
+                                  shrinkA=0, shrinkB=0))
+
+
+def _principles_check_range(values, low: float, high: float, panel: str) -> None:
+    """The A-D axes have fixed ranges; refuse to draw a value outside them."""
+    values = np.asarray(values, dtype=float)
+    if values.min() < low or values.max() > high:
+        raise RuntimeError(f"figure3 panel {panel}: values {values.min():.4g}..{values.max():.4g} outside the axis "
+                           f"range {low}..{high}")
+
+
+def _principles_print_scale(figure: plt.Figure, stem: str) -> float:
+    """Printed inches per figure inch, as save() sizes the figure: tight bounding box plus padding at print width."""
+    renderer = figure.canvas.get_renderer()
+    svg_width_in = figure.get_tightbbox(renderer).width + 2 * float(plt.rcParams["savefig.pad_inches"])
+    return TEXTWIDTH_IN * MAIN_FIGURE_PRINT_FRACTION[stem] / svg_width_in
+
+
+def _principles_scale_points(axis: plt.Axes, factor: float) -> None:
+    """Multiply every size in points inside `axis` and its insets (type, line widths, marker, dot and arrow-head
+    sizes) by `factor`, so the panel keeps its proportions when its axes are scaled by the same factor."""
+    for artist in axis.findobj(include_self=False):
+        if isinstance(artist, mtext.Text):
+            artist.set_fontsize(factor * artist.get_fontsize())
+        elif isinstance(artist, plt.Line2D):
+            artist.set_linewidth(factor * artist.get_linewidth())
+            artist.set_markersize(factor * artist.get_markersize())
+            artist.set_markeredgewidth(factor * artist.get_markeredgewidth())
+        elif hasattr(artist, "get_sizes"):  # dots drawn with scatter
+            artist.set_sizes(factor**2 * np.asarray(artist.get_sizes()))
+            artist.set_linewidths(factor * np.asarray(artist.get_linewidths()))
+        elif hasattr(artist, "get_linewidth"):  # patches and arrows
+            artist.set_linewidth(factor * artist.get_linewidth())
+            if isinstance(artist, FancyArrowPatch):
+                artist.set_mutation_scale(factor * artist.get_mutation_scale())
+
+
+def _principles_panel_a(axis: plt.Axes, supervision: pd.DataFrame) -> None:
+    """Muscle development OOF along the supervision steps; the last step is the pair-first whole-duplex model."""
+    type_ = _PRINCIPLES_TYPE
+    _principles_data_axes(axis)
+    x = np.arange(3)
+    axis.set(xlim=(-0.32, 2.80), ylim=(0.75, 0.905))
+    ticks = np.round(np.arange(0.76, 0.901, 0.02), 2)
+    axis.set_yticks(ticks)
+    axis.set_yticklabels([f"{tick:.2f}" for tick in ticks])
+    axis.set_xticks(
+        x,
+        ["Internal reference\n(original labels)", "+ all high/low\nlabels", "+ pair-first\nweighting"],
+        fontsize=type_["tick"],
+        linespacing=1.1,
+    )
+    axis.tick_params(axis="x", length=0, pad=4)
+    axis.set_ylabel("Muscle development OOF")
+    models = ["development_reference", "expanded_site", "expanded_pair"]
+    for metric, (name, _, _) in _PRINCIPLES_METRICS.items():
+        color, marker, size = _principles_metric_style(metric)
+        values = supervision.loc[models, metric].to_numpy()
+        _principles_check_range(values, 0.75, 0.905, "A")
+        axis.plot(x, values, color=color, lw=1.0, marker=marker, ms=size, mfc=color, mec=color, zorder=3,
+                  clip_on=False)
+        axis.text(2.16, values[-1], name, color=_readable(color, "#FFFFFF"), fontsize=type_["key"], ha="left",
+                  va="center")
+    for x0, x1, note in [(0, 1, "+ valid labels"), (1, 2, "+ pair-aware weighting")]:
+        _principles_arrow(axis, x0 + 0.12, 0.7555, x1 - 0.12, 0.7555)
+        axis.text((x0 + x1) / 2, 0.7585, note, ha="center", va="bottom", fontsize=type_["note"],
+                  color=COLORS["text"])
+    axis.annotate("= Pair-first whole-duplex", xy=(2.0, -0.19), xycoords=("data", "axes fraction"), ha="center",
+                  va="top", fontsize=type_["note"], color=COLORS["text"])
+
+
+def _principles_panel_b(axis: plt.Axes, pair: pd.DataFrame) -> None:
+    """Pair-first minus internal reference, per endpoint, with 95% intervals."""
+    _principles_data_axes(axis)
+    positions = np.arange(len(CONTEXTS))
+    for index, metric in enumerate(_PRINCIPLES_METRICS):
+        color, marker, size = _principles_metric_style(metric)
+        subset = pair[pair.metric == metric].set_index("context").loc[CONTEXTS]
+        _principles_check_range(100 * subset[["lower", "upper"]].to_numpy(), -0.3, 6.3, "B")
+        axis.errorbar(
+            100 * subset["median"],
+            positions + (index - 1) * 0.22,
+            xerr=np.vstack([100 * (subset["median"] - subset["lower"]), 100 * (subset["upper"] - subset["median"])]),
+            fmt=marker, ms=size, color=color, mfc=color, mec=color, elinewidth=0.9, capsize=0.0, capthick=0.9,
+            zorder=3,
+        )
+    axis.axvline(0, color=COLORS["text"], lw=0.7, zorder=2)
+    axis.set_ylim(len(CONTEXTS) - 0.5, -0.5)
+    axis.set_yticks(positions, [CONTEXT_LABELS[context] for context in CONTEXTS])
+    axis.tick_params(axis="y", length=0, pad=4)
+    axis.set_xlim(-0.3, 6.3)
+    axis.set_xticks(range(7), [str(tick) for tick in range(7)])
+    axis.set_xlabel("Pair-first − internal reference (points)", labelpad=3)
+    _principles_metric_key(axis)
+
+
+def _principles_panel_c(axis: plt.Axes, representations: pd.DataFrame, shift_nt: int) -> None:
+    """Muscle development OOF per representation; open marks and dashed lines = the pair-first start."""
+    type_ = _PRINCIPLES_TYPE
+    _principles_data_axes(axis)
+    x = np.arange(4)
+    axis.set(xlim=(-0.45, 3.45), ylim=(0.64, 0.945))
+    ticks = np.round(np.arange(0.65, 0.901, 0.05), 2)
+    axis.set_yticks(ticks)
+    axis.set_yticklabels([f"{tick:.2f}" for tick in ticks])
+    labels = ["Pair-first\nwhole-duplex", "Focal-node\ngraph", "Aligned\nlocal", f"Shifted {shift_nt} nt\n(control)"]
+    axis.set_xticks(x, labels, fontsize=type_["tick"], linespacing=1.1)
+    axis.tick_params(axis="x", length=0, pad=4)
+    axis.set_ylabel("Muscle development OOF")
+    for index, metric in enumerate(_PRINCIPLES_METRICS):
+        color, marker, size = _principles_metric_style(metric)
+        values = representations[metric].to_numpy()
+        _principles_check_range(values, 0.64, 0.945, "C")
+        axis.axhline(values[0], color=color, lw=0.8, ls=(0, (3.5, 2.5)), zorder=1, alpha=0.9)
+        positions = x + (index - 1) * 0.22
+        axis.plot(positions[:1], values[:1], ls="none", marker=marker, ms=size, mfc="white", mec=color, mew=1.1,
+                  zorder=4)
+        axis.plot(positions[1:], values[1:], ls="none", marker=marker, ms=size, mfc=color, mec=color, mew=0.8,
+                  zorder=4)
+    axis.text(-0.40, 0.9235, "start = end of A", ha="left", va="bottom", fontsize=type_["note"],
+              color=COLORS["text"])
+    _principles_metric_key(axis)
+
+
+def _principles_panel_d(axis: plt.Axes, integration: pd.DataFrame) -> None:
+    """Equal-weight average minus pair-first whole-duplex, per metric; filled = skeletal muscle, open = liver."""
+    _principles_data_axes(axis)
+    for row_index, metric in enumerate(_PRINCIPLES_METRICS):
+        color, marker, size = _principles_metric_style(metric)
+        for offset, (context, filled) in zip([-0.13, 0.13], [("MuscleSkeletal", True), ("Liver", False)]):
+            row = integration[(integration.context == context) & (integration.metric == metric)].iloc[0]
+            _principles_check_range(100 * row[["lower", "upper"]].to_numpy(), -0.3, 6.3, "D")
+            axis.errorbar(
+                [100 * row["median"]],
+                [row_index + offset],
+                xerr=[[100 * (row["median"] - row["lower"])], [100 * (row["upper"] - row["median"])]],
+                fmt=marker, ms=size, color=color, mfc=color if filled else "white", mec=color, mew=1.0,
+                elinewidth=0.9, capsize=0.0, capthick=0.9, zorder=3,
+            )
+    axis.set_ylim(2.5, -0.5)
+    axis.set_yticks(range(3), [name for name, _, _ in _PRINCIPLES_METRICS.values()])
+    axis.tick_params(axis="y", length=0, pad=4)
+    axis.axvline(0, color=COLORS["text"], lw=0.7, zorder=2)
+    axis.set_xlim(-0.3, 6.3)
+    axis.set_xticks(range(7), [str(tick) for tick in range(7)])
+    axis.set_xlabel("Equal-weight average − pair-first whole-duplex\n(points; 95% pair-clustered CI)", labelpad=3,
+                    linespacing=1.15)
+    gray = COLORS["key_marker"]
+    _principles_key_above(axis, [("o", gray, gray, 4.4, "Skeletal muscle"), ("o", "white", gray, 4.4, "Liver")])
 
 
 def figure3(output: Path, source: Path) -> None:
@@ -2027,114 +2276,6 @@ def figure3(output: Path, source: Path) -> None:
         "figure3_model_specification.csv",
     )
 
-    figure = plt.figure(figsize=(7.0, 8.1))
-    grid = figure.add_gridspec(
-        3, 2, height_ratios=[1.0, 1.0, 1.05], hspace=0.60, wspace=0.48
-    )
-    ax_a = figure.add_subplot(grid[0, 0])
-    ax_b = figure.add_subplot(grid[0, 1])
-    ax_c = figure.add_subplot(grid[1, 0])
-    ax_d = figure.add_subplot(grid[1, 1])
-    ax_e = figure.add_subplot(grid[2, :])
-
-    metric_colors = {
-        "auroc": COLORS["blue"],
-        "auprc": COLORS["teal"],
-        "f1": COLORS["green"],
-    }
-    panel_label(ax_a, "A")
-    model_order = ["development_reference", "expanded_site", "expanded_pair"]
-    model_labels = [
-        "Original\nreference",
-        "All high/low\nrow-wise",
-        "All high/low\npair-first",
-    ]
-    x = np.arange(3)
-    for metric in ["auroc", "auprc", "f1"]:
-        values = supervision.set_index("model").loc[model_order, metric]
-        ax_a.plot(
-            x,
-            values,
-            marker="o",
-            lw=1.4,
-            ms=4.2,
-            color=metric_colors[metric],
-            label=metric.upper(),
-        )
-        ax_a.text(
-            2.10,
-            values.iloc[-1],
-            metric.upper(),
-            color=metric_colors[metric],
-            fontsize=6.3,
-            fontweight="bold",
-            va="center",
-        )
-    ax_a.set_xticks(x, model_labels)
-    ax_a.set_xlim(-0.10, 2.48)
-    ax_a.set_ylim(0.75, 0.905)
-    ax_a.set_ylabel("Muscle development OOF")
-    ax_a.set_title(
-        "Label expansion and pair weighting both help",
-        loc="left",
-        fontweight="bold",
-    )
-    ax_a.text(
-        0.5,
-        0.7625,
-        "+ valid labels",
-        ha="center",
-        va="bottom",
-        fontsize=6.2,
-        color=COLORS["gray"],
-    )
-    ax_a.text(
-        1.5,
-        0.7625,
-        "+ pair-aware weighting",
-        ha="center",
-        va="bottom",
-        fontsize=6.2,
-        color=COLORS["gray"],
-    )
-    clean_axis(ax_a, "y")
-
-    panel_label(ax_b, "B")
-    positions = np.arange(len(CONTEXTS))
-    for offset, metric in zip([-0.18, 0, 0.18], ["auroc", "auprc", "f1"]):
-        subset = pair[pair.metric == metric].set_index("context").loc[CONTEXTS]
-        ax_b.errorbar(
-            100 * subset["median"],
-            positions + offset,
-            xerr=np.vstack(
-                [
-                    100 * (subset["median"] - subset["lower"]),
-                    100 * (subset["upper"] - subset["median"]),
-                ]
-            ),
-            fmt="o",
-            ms=4.2,
-            capsize=1.8,
-            color=metric_colors[metric],
-            label=metric.upper(),
-        )
-    ax_b.axvline(0, color=COLORS["ink"], lw=0.7)
-    ax_b.set_yticks(positions, [CONTEXT_LABELS[x] for x in CONTEXTS])
-    ax_b.invert_yaxis()
-    ax_b.set_xlabel("Pair-first − internal reference (points)")
-    ax_b.set_title("Pair-first gains replicate", loc="left", fontweight="bold")
-    ax_b.legend(
-        frameon=False,
-        ncol=1,
-        loc="upper right",
-        borderaxespad=0.4,
-        fontsize=6.2,
-        columnspacing=0.8,
-        handletextpad=0.3,
-    )
-    clean_axis(ax_b)
-
-    panel_label(ax_c, "C")
     representation_rows = []
     for label, frame, model in [
         ("Whole-duplex\nonly", alignment_metrics, "pair_balanced"),
@@ -2151,114 +2292,54 @@ def figure3(output: Path, source: Path) -> None:
         )
     representations = pd.DataFrame(representation_rows)
     copy_source(representations, source, "figure3_representation_metrics.csv")
-    x = np.arange(len(representations))
-    width = 0.24
-    for index, metric in enumerate(["auroc", "auprc", "f1"]):
-        ax_c.scatter(
-            x + (index - 1) * width,
-            representations[metric],
-            s=25,
-            color=metric_colors[metric],
-            label=metric.upper(),
-            zorder=2,
+    # A's last model is C's first column: the figure names both "pair-first whole-duplex".
+    end_of_a = supervision.set_index("model").loc["expanded_pair", ["auroc", "auprc", "f1"]].to_numpy(float)
+    if not np.array_equal(end_of_a, representations.loc[0, ["auroc", "auprc", "f1"]].to_numpy(float)):
+        raise RuntimeError("figure3: panel C's first column must be panel A's last model")
+
+    stem = "figure3_organizing_principles"
+    width, height = TEXTWIDTH_IN, _PRINCIPLES_HEIGHT_IN
+    axes_w, axes_h = _PRINCIPLES_AXES_IN
+    figure = plt.figure(figsize=(width, height))
+    panels = {}
+    for key, column, row in [("A", 0, 0), ("B", 1, 0), ("C", 0, 1), ("D", 1, 1)]:
+        bottom = _PRINCIPLES_ROWS_IN[row] - 0.42 - axes_h
+        panels[key] = figure.add_axes(
+            (_PRINCIPLES_COLUMNS_IN[column] / width, bottom / height, axes_w / width, axes_h / height), zorder=2
         )
-    ax_c.set_xticks(x, representations.representation, rotation=0, ha="center")
-    ax_c.tick_params(axis="x", labelsize=6.4, pad=3)
-    ax_c.set_ylim(0.64, 0.94)
-    ax_c.set_ylabel("Muscle development OOF")
-    ax_c.set_title(
-        "Target-centered context adds signal",
-        loc="left",
-        fontweight="bold",
-    )
-    clean_axis(ax_c, "y")
-    ax_c.legend(
-        frameon=False,
-        ncol=3,
-        loc="lower left",
-        fontsize=6.1,
-        columnspacing=0.8,
-        handletextpad=0.3,
-    )
+    for key, column, row, title in [
+        ("A", 0, 0, "Label expansion and pair weighting both help"),
+        ("B", 1, 0, "Pair-first gains replicate"),
+        ("C", 0, 1, "Target-centered context adds signal"),
+        ("D", 1, 1, "Independently optimized views are complementary"),
+    ]:
+        _principles_heading(figure, _PRINCIPLES_LETTERS_IN[column], _PRINCIPLES_ROWS_IN[row] + 0.01, key, title)
+    _principles_panel_a(panels["A"], supervision.set_index("model"))
+    _principles_panel_b(panels["B"], pair)
+    _principles_panel_c(panels["C"], representations, shift_nt)
+    _principles_panel_d(panels["D"], integration)
 
-    panel_label(ax_d, "D")
-    metrics = ["AUROC", "AUPRC", "F1"]
-    colors = [COLORS["blue"], COLORS["teal"], COLORS["green"]]
-    for i, metric in enumerate(["auroc", "auprc", "f1"]):
-        for j, context in enumerate(["MuscleSkeletal", "Liver"]):
-            row = integration[
-                (integration.context == context) & (integration.metric == metric)
-            ].iloc[0]
-            ypos = i + (-0.1 if j == 0 else 0.1)
-            ax_d.errorbar(
-                100 * row["median"],
-                ypos,
-                xerr=np.array(
-                    [
-                        [100 * (row["median"] - row["lower"])],
-                        [100 * (row["upper"] - row["median"])],
-                    ]
-                ),
-                fmt="o",
-                ms=4.4,
-                capsize=2,
-                color=colors[i],
-                markerfacecolor=colors[i] if j == 0 else "white",
-                markeredgecolor=colors[i],
-                markeredgewidth=0.9,
-            )
-    ax_d.axvline(0, color=COLORS["ink"], lw=0.7)
-    ax_d.set_yticks(range(3), metrics)
-    ax_d.set_xlabel(
-        "Equal-weight average − whole-duplex-only predictor\n(points; 95% pair-clustered CI)"
-    )
-    ax_d.set_title(
-        "Independently optimized views are complementary",
-        loc="left",
-        fontweight="bold",
-    )
-    ax_d.legend(
-        handles=[
-            plt.Line2D(
-                [0],
-                [0],
-                marker="o",
-                color=COLORS["gray"],
-                markerfacecolor=COLORS["gray"],
-                lw=0,
-                label="Skeletal muscle",
-            ),
-            plt.Line2D(
-                [0],
-                [0],
-                marker="o",
-                color=COLORS["gray"],
-                markerfacecolor="white",
-                markeredgecolor=COLORS["gray"],
-                lw=0,
-                label="Liver",
-            ),
-        ],
-        frameon=False,
-        ncol=1,
-        fontsize=6.2,
-        loc="lower left",
-        borderaxespad=0.35,
-        labelspacing=0.25,
-        handletextpad=0.25,
-    )
-    # x range from the plotted intervals with a 6% margin; the zero line stays in view (at the left edge when every
-    # interval is positive)
-    plotted = integration[integration.metric.isin(["auroc", "auprc", "f1"])]
-    low = min(0.0, 100 * float(plotted["lower"].min()))
-    high = max(0.0, 100 * float(plotted["upper"].max()))
-    margin = 0.06 * (high - low)
-    ax_d.set_xlim(low - (margin if low < 0 else 0.0), high + margin)
-    clean_axis(ax_d)
-
+    # E: architecture_panel() at its printed size, its letter under A's and C's, its top at _PRINCIPLES_E_TOP_IN.
+    scale = _principles_print_scale(figure, stem)
+    factor = _PRINCIPLES_E_POINT_PRINT / scale
+    drawn_w, drawn_h = (size / scale for size in _PRINCIPLES_E_FITTED_PRINT_IN)
+    e_width, e_height = (size / scale for size in _PRINCIPLES_E_PRINT_IN)
+    e_left = _PRINCIPLES_COLUMNS_IN[0] / width
+    ax_e = figure.add_axes((e_left, 0.0, drawn_w / width, drawn_h / height))
     panel_label(ax_e, "E")
-    architecture_panel(ax_e, final_spec)
-    figure.subplots_adjust(left=0.09, right=0.98, top=0.97, bottom=0.06)
+    with plt.rc_context({"axes.titlepad": factor * float(plt.rcParams["axes.titlepad"])}):
+        architecture_panel(ax_e, final_spec)
+    ax_e.set_position((e_left, 0.0, e_width / width, e_height / height))
+    _principles_scale_points(ax_e, factor)
+    renderer = figure.canvas.get_renderer()
+    letter_a = next(text for text in figure.texts if text.get_text() == "A")
+    letter_e = next(text for text in ax_e.texts if text.get_text() == "E")
+    shift_x = (letter_a.get_window_extent(renderer).x0 - letter_e.get_window_extent(renderer).x0) / figure.dpi
+    shift_y = _PRINCIPLES_E_TOP_IN - ax_e.get_tightbbox(renderer).y1 / figure.dpi
+    left, bottom, _, _ = _principles_rect_in(ax_e)
+    ax_e.set_position(((left + shift_x) / width, (bottom + shift_y) / height, e_width / width, e_height / height))
+    if abs(_principles_print_scale(figure, stem) - scale) > 1e-9:
+        raise RuntimeError("figure3: panel E must lie within the width of panels A-D")
     save(figure, output, "figure3_organizing_principles")
 
 
