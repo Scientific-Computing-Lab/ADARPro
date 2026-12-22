@@ -1,0 +1,139 @@
+macro,value,display,source,selector
+BioDevelopmentSites,46133,"46,133",benchmark,development distinct_sites
+BioDevelopmentPairs,705,705,benchmark,development duplexes
+BioDevelopmentRows,79135,"79,135",benchmark,development observations
+BioTestSites,11285,"11,285",benchmark,test distinct_sites
+BioTestPairs,179,179,benchmark,test duplexes
+BioTestRows,19797,"19,797",benchmark,test observations
+BioArteryTrain,15294,"15,294",training,Artery train
+BioArteryValidation,3876,"3,876",training,Artery validation
+BioArteryTest,4792,"4,792",training,Artery test
+BioArteryBenchmarkTotal,23962,"23,962",training,Artery benchmark_total
+BioArteryEligibleNeuralTraining,38935,"38,935",training,Artery eligible_neural_training
+BioBrainTrain,15625,"15,625",training,Brain train
+BioBrainValidation,3766,"3,766",training,Brain validation
+BioBrainTest,4566,"4,566",training,Brain test
+BioBrainBenchmarkTotal,23957,"23,957",training,Brain benchmark_total
+BioBrainEligibleNeuralTraining,39075,"39,075",training,Brain eligible_neural_training
+BioLiverTrain,12485,"12,485",training,Liver train
+BioLiverValidation,3024,"3,024",training,Liver validation
+BioLiverTest,4150,"4,150",training,Liver test
+BioLiverBenchmarkTotal,19659,"19,659",training,Liver benchmark_total
+BioLiverEligibleNeuralTraining,30445,"30,445",training,Liver eligible_neural_training
+BioMuscleSkeletalTrain,4679,"4,679",training,MuscleSkeletal train
+BioMuscleSkeletalValidation,1288,"1,288",training,MuscleSkeletal validation
+BioMuscleSkeletalTest,1425,"1,425",training,MuscleSkeletal test
+BioMuscleSkeletalBenchmarkTotal,7392,"7,392",training,MuscleSkeletal benchmark_total
+BioMuscleSkeletalEligibleNeuralTraining,43383,"43,383",training,MuscleSkeletal eligible_neural_training
+BioCombinedTrain,15305,"15,305",training,Combined train
+BioCombinedValidation,3793,"3,793",training,Combined validation
+BioCombinedTest,4864,"4,864",training,Combined test
+BioCombinedBenchmarkTotal,23962,"23,962",training,Combined benchmark_total
+BioCombinedEligibleNeuralTraining,49789,"49,789",training,Combined eligible_neural_training
+BioAllObservations,98932,"98,932",training,sum benchmark_total
+BioEligible,201627,"201,627",training,sum eligible_neural_training
+BioSeedsAUROCMin,0.31548967788022075,0.32,experiments/runs/step11/seed_curve/*/d_avg.csv,auroc median x100 min
+BioSeedsAUROCMax,0.8040869410662788,0.80,experiments/runs/step11/seed_curve/*/d_avg.csv,auroc median x100 max
+BioPictureAUROCMin,0.43145320213133004,0.43,picture_tissues + picture_combined,baseline auroc difference x100 min
+BioPictureAUROCMax,1.03133518093714,1.03,picture_tissues + picture_combined,baseline auroc difference x100 max
+BioSpatialAUROCMin,0.37409987348689,0.37,picture_tissues + picture_combined,shuffled_picture auroc difference x100 min
+BioSpatialAUROCMax,1.02810545359439,1.03,picture_tissues + picture_combined,shuffled_picture auroc difference x100 max
+BioSpacingAUROC,0.1939489741153655,0.19,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'spacing'} change x100"
+BioSpacingAUROCLow,0.08326767493166104,0.08,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'spacing'} lower x100"
+BioSpacingAUROCHigh,0.30449671955739477,0.30,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'spacing'} upper x100"
+BioNeighborAUROC,0.21992125953591568,0.22,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'neighbor_after_spacing'} change x100"
+BioNeighborAUROCLow,0.1390080307866337,0.14,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'neighbor_after_spacing'} lower x100"
+BioNeighborAUROCHigh,0.3039888433042752,0.30,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'neighbor_after_spacing'} upper x100"
+BioFeaturesAUROC,0.1446385107376602,0.14,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'other_annotations'} change x100"
+BioFeaturesAUROCLow,0.08092614739029197,0.08,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'other_annotations'} lower x100"
+BioFeaturesAUROCHigh,0.20691675913864865,0.21,distances,"{'endpoint': 'mean', 'metric': 'auroc', 'contrast': 'other_annotations'} upper x100"
+BioSeedsFOneMin,0.49255521699331783,0.49,experiments/runs/step11/seed_curve/*/d_avg.csv,f1 median x100 min
+BioSeedsFOneMax,0.7947121315794947,0.79,experiments/runs/step11/seed_curve/*/d_avg.csv,f1 median x100 max
+BioPictureFOneMin,0.54203208975872,0.54,picture_tissues + picture_combined,baseline f1 difference x100 min
+BioPictureFOneMax,1.27047339668957,1.27,picture_tissues + picture_combined,baseline f1 difference x100 max
+BioSpatialFOneMin,0.47384804747900855,0.47,picture_tissues + picture_combined,shuffled_picture f1 difference x100 min
+BioSpatialFOneMax,1.48057015292248,1.48,picture_tissues + picture_combined,shuffled_picture f1 difference x100 max
+BioSpacingFOne,0.24244660276743213,0.24,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'spacing'} change x100"
+BioSpacingFOneLow,0.07791589686471923,0.08,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'spacing'} lower x100"
+BioSpacingFOneHigh,0.4143458183331333,0.41,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'spacing'} upper x100"
+BioNeighborFOne,0.04120144597983266,0.04,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'neighbor_after_spacing'} change x100"
+BioNeighborFOneLow,-0.10099087688444808,-0.10,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'neighbor_after_spacing'} lower x100"
+BioNeighborFOneHigh,0.19099248029884455,0.19,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'neighbor_after_spacing'} upper x100"
+BioFeaturesFOne,0.4937122245299186,0.49,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'other_annotations'} change x100"
+BioFeaturesFOneLow,0.3109997000256662,0.31,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'other_annotations'} lower x100"
+BioFeaturesFOneHigh,0.6692201691107782,0.67,distances,"{'endpoint': 'mean', 'metric': 'f1', 'contrast': 'other_annotations'} upper x100"
+BioWithin,0.13670138576983293,0.14,distances,"{'endpoint': 'mean', 'metric': 'within_auc', 'contrast': 'neighbor_after_spacing'} change x100"
+BioWithinLow,0.06501653677149777,0.07,distances,"{'endpoint': 'mean', 'metric': 'within_auc', 'contrast': 'neighbor_after_spacing'} lower x100"
+BioWithinHigh,0.21970580170307935,0.22,distances,"{'endpoint': 'mean', 'metric': 'within_auc', 'contrast': 'neighbor_after_spacing'} upper x100"
+BioUpstreamFP,17.214885954381753,17.2,patterns,FP pooled preceding UA percent
+BioUpstreamTN,2.3513753327417923,2.4,patterns,TN pooled preceding UA percent
+BioReferenceAUROCMin,0.868750247573777,0.8688,human,AdarEdit auroc min
+BioReferenceAUROCMax,0.9330997302299187,0.9331,human,AdarEdit auroc max
+BioFinalAUROCMin,0.9536046741929095,0.9536,human,human auroc min
+BioFinalAUROCMax,0.9722361271688541,0.9722,human,human auroc max
+BioGainAUROC,5.446873200420132,5.45,human_paired,"{'context': 'mean', 'metric': 'auroc', 'model': 'human', 'reference': 'AdarEdit'} difference x100"
+BioGainAUROCLow,4.809526322039337,4.81,human_paired,"{'context': 'mean', 'metric': 'auroc', 'model': 'human', 'reference': 'AdarEdit'} lo x100"
+BioGainAUROCHigh,6.1034154819245785,6.10,human_paired,"{'context': 'mean', 'metric': 'auroc', 'model': 'human', 'reference': 'AdarEdit'} hi x100"
+BioFittedAUROC,0.5236935422567646,0.52,human_paired,"{'context': 'mean', 'metric': 'auroc', 'model': 'human', 'reference': 'equal3'} difference x100"
+BioFittedAUROCLow,0.23516094808738983,0.24,human_paired,"{'context': 'mean', 'metric': 'auroc', 'model': 'human', 'reference': 'equal3'} lo x100"
+BioFittedAUROCHigh,0.8320849203284691,0.83,human_paired,"{'context': 'mean', 'metric': 'auroc', 'model': 'human', 'reference': 'equal3'} hi x100"
+BioWindowAAUROC,0.9604091884292817,0.9604,human,A mean auroc
+BioWindowBAUROC,0.9420097375247147,0.9420,human,B mean auroc
+BioWindowCAUROC,0.9568042482976853,0.9568,human,C mean auroc
+BioDeficitAUROC,0.36049401315964014,0.36,human_paired,A minus C auroc x100
+BioReferenceFOneMin,0.8139390168014935,0.8139,human,AdarEdit f1 min
+BioReferenceFOneMax,0.8689078973542869,0.8689,human,AdarEdit f1 max
+BioFinalFOneMin,0.8908742820676452,0.8909,human,human f1 min
+BioFinalFOneMax,0.9184549356223176,0.9185,human,human f1 max
+BioGainFOne,5.682397343766343,5.68,human_paired,"{'context': 'mean', 'metric': 'f1', 'model': 'human', 'reference': 'AdarEdit'} difference x100"
+BioGainFOneLow,4.9307171273446135,4.93,human_paired,"{'context': 'mean', 'metric': 'f1', 'model': 'human', 'reference': 'AdarEdit'} lo x100"
+BioGainFOneHigh,6.50924939519458,6.51,human_paired,"{'context': 'mean', 'metric': 'f1', 'model': 'human', 'reference': 'AdarEdit'} hi x100"
+BioFittedFOne,0.7914044452131841,0.79,human_paired,"{'context': 'mean', 'metric': 'f1', 'model': 'human', 'reference': 'equal3'} difference x100"
+BioFittedFOneLow,0.3479703147573143,0.35,human_paired,"{'context': 'mean', 'metric': 'f1', 'model': 'human', 'reference': 'equal3'} lo x100"
+BioFittedFOneHigh,1.2498721451760268,1.25,human_paired,"{'context': 'mean', 'metric': 'f1', 'model': 'human', 'reference': 'equal3'} hi x100"
+BioWindowAFOne,0.9010857979685479,0.9011,human,A mean f1
+BioWindowBFOne,0.8694820065335405,0.8695,human,B mean f1
+BioWindowCFOne,0.9002843295927005,0.9003,human,C mean f1
+BioDeficitFOne,0.08014683758473806,0.08,human_paired,A minus C f1 x100
+BioBaseErrors,3070,"3,070",human,AdarEdit total errors
+BioFinalErrors,1832,"1,832",human,human total errors
+BioRecovered,405,405,human,B minus C total errors
+BioExtra,440,440,human,B minus A total errors
+BioFewerFP,972,972,human,AdarEdit minus human fp
+BioFewerFN,266,266,human,AdarEdit minus human fn
+BioDecrease,40.3257328990228,40.3,human,relative reduction in total errors x100
+BioHeadline,40.3257328990228,40,human,relative reduction in total errors x100
+BioOctopusN,1645,"1,645",species,Octopus n
+BioOctopusClusters,185,185,species,Octopus clusters
+BioOctopusFinal,0.9011202550348792,0.9011,species,Octopus transfer auroc
+BioOctopusArtery,0.8558988755660228,0.8559,species,Octopus artery_reference auroc
+BioOctopusArteryGain,4.522137946885641,4.52,species_paired,"{'context': 'Octopus', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} difference x100"
+BioOctopusArteryGainLow,2.613085972122075,2.61,species_paired,"{'context': 'Octopus', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} lo x100"
+BioOctopusArteryGainHigh,6.45955123335373,6.46,species_paired,"{'context': 'Octopus', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} hi x100"
+BioOctopusOwn,0.8716139373695946,0.8716,species,Octopus own_reference auroc
+BioOctopusOwnGain,2.9506317665284665,2.95,species_paired,"{'context': 'Octopus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} difference x100"
+BioOctopusOwnGainLow,1.1495284211477574,1.15,species_paired,"{'context': 'Octopus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} lo x100"
+BioOctopusOwnGainHigh,4.97515572965715,4.98,species_paired,"{'context': 'Octopus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} hi x100"
+BioPtychoderaN,1634,"1,634",species,Ptychodera n
+BioPtychoderaClusters,72,72,species,Ptychodera clusters
+BioPtychoderaFinal,0.8606753246753247,0.8607,species,Ptychodera transfer auroc
+BioPtychoderaArtery,0.7872697157914549,0.7873,species,Ptychodera artery_reference auroc
+BioPtychoderaArteryGain,7.340560888386982,7.34,species_paired,"{'context': 'Ptychodera', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} difference x100"
+BioPtychoderaArteryGainLow,4.311856970278494,4.31,species_paired,"{'context': 'Ptychodera', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} lo x100"
+BioPtychoderaArteryGainHigh,10.184628861127974,10.18,species_paired,"{'context': 'Ptychodera', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} hi x100"
+BioPtychoderaOwn,0.8225228684359119,0.8225,species,Ptychodera own_reference auroc
+BioPtychoderaOwnGain,3.815245623941277,3.82,species_paired,"{'context': 'Ptychodera', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} difference x100"
+BioPtychoderaOwnGainLow,-1.1480073014382728,-1.15,species_paired,"{'context': 'Ptychodera', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} lo x100"
+BioPtychoderaOwnGainHigh,9.347640364303606,9.35,species_paired,"{'context': 'Ptychodera', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} hi x100"
+BioStrongylocentrotusN,1492,"1,492",species,Strongylocentrotus n
+BioStrongylocentrotusClusters,131,131,species,Strongylocentrotus clusters
+BioStrongylocentrotusFinal,0.8412249654696132,0.8412,species,Strongylocentrotus transfer auroc
+BioStrongylocentrotusArtery,0.811714074010129,0.8117,species,Strongylocentrotus artery_reference auroc
+BioStrongylocentrotusArteryGain,2.9510891459484268,2.95,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} difference x100"
+BioStrongylocentrotusArteryGainLow,-3.2697296313240054,-3.27,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} lo x100"
+BioStrongylocentrotusArteryGainHigh,7.909989365385154,7.91,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'artery_reference', 'metric': 'auroc'} hi x100"
+BioStrongylocentrotusOwn,0.8605439974677717,0.8605,species,Strongylocentrotus own_reference auroc
+BioStrongylocentrotusOwnGain,-1.9319031998158431,-1.93,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} difference x100"
+BioStrongylocentrotusOwnGainLow,-9.560553592123979,-9.56,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} lo x100"
+BioStrongylocentrotusOwnGainHigh,3.9052785396441374,3.91,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} hi x100"
+BioMatched,4771,"4,771",species,total matched sites

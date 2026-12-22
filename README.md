@@ -1,4 +1,17 @@
-# Evidence-guided search maps predictive information across scales of human RNA editing
+# ADARpro
+
+This branch contains the working manuscript on predicting editing at individual adenosines in RNA duplexes.
+
+- [Main article](paper/main.pdf) and [Supplementary Methods](paper/supplementary.pdf)
+- [Article sources and build](paper/README.md) and [figure plan](paper/FIGURES.md)
+- [Experiments, fitted regressions and aggregate results](experiments/biology/README.md)
+- [Numerical claims](paper/biology_claims.csv)
+
+The current human predictor combines whole-duplex, target-local and image networks with 38 annotations. The working article also reports matched tests of transfer to other species and prediction from short windows. Figure redesign and Supplementary Results are in progress.
+
+## Earlier benchmark release
+
+The following account documents the earlier two-network predictor. Its results and reproduction instructions apply to that version.
 
 This repository contains a study of **where predictive
 information for endogenous A-to-I RNA editing resides**. Starting from the
@@ -86,42 +99,6 @@ neural and final-test evidence are documented in
 The full decision trail is indexed in
 [`docs/CAMPAIGN_INDEX.md`](docs/CAMPAIGN_INDEX.md). The scientific synthesis is
 in [`reports/FINAL_REPORT.md`](reports/FINAL_REPORT.md).
-
-## Manuscript
-
-The PNAS Research Report manuscript is available as
-[`paper/main.pdf`](paper/main.pdf), with the complete campaign, controls, and
-fold-level evidence organized in
-[`paper/supplementary.pdf`](paper/supplementary.pdf). Their LaTeX sources,
-official-template provenance, verified BibTeX, claim-to-artifact audit, and
-programmatically generated figure and table sources are retained in
-[`paper/`](paper/). Author, affiliation, contribution, funding, and
-correspondence fields remain explicit placeholders pending author approval.
-The [independent submission audit](reports/29_independent_submission_audit.md)
-also identifies the residual-screen evidence gap and the unresolved PNAS
-AI-assisted-graphics policy question. Biological illustrations now use
-[credited DBCLS/TogoTV and Servier SVG artwork](paper/illustration_sources/README.md).
-Historical GPT Image assets remain excluded from the active build;
-see [archive provenance](paper/figure_assets/README.md).
-The [licensed-illustration revision](reports/30_licensed_illustration_revision.md)
-records source selection, figure changes, and verification.
-These PDFs are revised author-review drafts, not certified submission-ready files.
-The [sequential reader-comprehension walkthrough](reports/32_reader_comprehension_walkthrough.md)
-records where an adjacent-field reader could lose the argument, the resulting
-revisions, and the second-pass checks. It is an editorial simulation, not a
-human-participant comprehension study.
-The [final scientific-writing pass](reports/33_final_editorial_pass.md) and
-[multilingual semantic audit](reports/34_multilingual_semantic_audit.md) record
-the implemented readability revisions, Hebrew/German/Japanese/Spanish meaning
-checks, quantitative preservation, and remaining author-completion items.
-
-```bash
-make paper-check
-```
-
-This regenerates every paper figure and SI table, compiles both PDFs, verifies
-the bibliography and PNAS field limits, and checks quantitative and claim
-traceability.
 
 ## Repository map
 

@@ -1,62 +1,15 @@
-# PNAS manuscript package
+# ADARpro working manuscript
 
-The manuscript is formatted as a PNAS Research Report using the current 2025
-Research Report template and the official Supporting Information template.
-Template origins and hashes are recorded in `template/README.md`.
+[Main article](main.pdf) · [Supplementary Methods](supplementary.pdf) · [Figure plan](FIGURES.md)
 
-## Build
+Edit [main.tex](main.tex) and [supplementary.tex](supplementary.tex). The title is a working label. The abstract, significance statement, Discussion, Supplementary Results, figures and author information remain open. The two broad SI pointers in Results will need specific targets when Supplementary Results are in place.
 
-From the repository root:
+## Numerical sources
 
-```bash
-make paper
-```
+[biology_claims.csv](biology_claims.csv) maps the current results to the [experiment tables](../experiments/biology/tables/). Run `python scripts/build_biology_claims.py` from the root to regenerate this ledger and its LaTeX commands. The sampling and local-context comparisons still use previously verified macros in [generated/quantitative_claims.tex](generated/quantitative_claims.tex) and their [earlier ledger](numerical_claim_ledger.csv).
 
-This regenerates all quantitative figures, the numerical claim ledger and
-LaTeX macros, and SI tables from retained authoritative artifacts, then builds:
+The figure, table and claim generators from the previous version remain available for the historical analyses. The active manuscript build uses the saved aggregate tables. The previous figures and their source files remain separate from the current PDFs.
 
-- `paper/main.pdf`
-- `paper/supplementary.pdf`
+## Typesetting
 
-The PNAS class requires a normal TeX Live installation. On Debian/Ubuntu the
-non-base dependencies are supplied by `texlive-latex-extra`,
-`texlive-fonts-recommended`, and `lmodern`. `make paper-check` additionally
-uses Poppler's `pdftotext` to verify that rendered text remains within every
-main-paper page boundary (`poppler-utils` on Debian/Ubuntu).
-
-## Traceability
-
-- `source_tables/` contains the data used by every quantitative panel.
-- `generated/` contains deterministic LaTeX tables.
-- `numerical_claim_ledger.csv` records each reported value, display rounding,
-  epistemic status, authoritative artifact, selector, and manuscript use.
-- `first_round_records/` keeps the first-round manuscript's claim map,
-  claim-boundary and terminology audits, and title options, for provenance
-  only; the build does not read them.
-- `reference_audit.csv` records DOI-level bibliographic verification.
-- `scripts/render_paper_figures.py` and `scripts/render_paper_tables.py`
-  regenerate the publication outputs.
-- `illustration_sources/` contains the licensed DBCLS/TogoTV and Servier SVG
-  originals, attribution, and precise adaptation/figure mappings. The active
-  build embeds their original vector paths, never raster proxies or traces.
-- `figure_assets/` retains historical GPT Image 1.5 candidate/selection
-  manifests and illustrations solely for provenance; none enters the build.
-- `../reports/FIGURE_REDESIGN_WORKFLOW.md` documents the PNAS/Nature visual
-  benchmark, PaperBanana workflow, curation criteria, and nonfabrication rules.
-
-PNAS currently prohibits AI tools for creating manuscript images or graphics
-unless the software is itself the subject of the paper. Generated imagery has
-been removed, but the composition code was AI-assisted: journal eligibility
-still requires author/editorial confirmation. Source licensing and image-model
-provenance are distinct questions; neither attribution nor an SVG extension
-certifies compliance with the broader policy.
-
-The manuscript deliberately separates pair-disjoint development OOF evidence
-from the frozen canonical held-out comparison. Development
-deltas are never added to published test metrics.
-
-## Author placeholders
-
-Author names/order, affiliations, contributions, correspondence, funding,
-acknowledgments, and the competing-interest declaration require confirmation
-before submission. No values were invented for these fields.
+Compile the supplement and then the article with the bundled PNAS template, pdfLaTeX and BibTeX. The [template notes](template/README.md) document the template source. Verify the PDFs with `python scripts/check_biology_paper.py` after compiling. This check requires pdftotext from Poppler.
