@@ -1,0 +1,162 @@
+"""Generate the current article's numerical results using aggregate tables only."""
+import argparse
+import csv
+import io
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PAPER = ROOT / 'paper'
+EXPERIMENT = ROOT / 'experiments/biology'
+TABLES = EXPERIMENT / 'tables'
+claims = {}
+contexts = ('Artery', 'Brain', 'Liver', 'MuscleSkeletal', 'Combined')
+species = ('Octopus', 'Ptychodera', 'Strongylocentrotus')
+scores = ('auroc', 'f1')
+
+
+def load(name):
+    with (TABLES / (name + '.csv')).open() as stream:
+        return list(csv.DictReader(stream))
+
+
+def one(table, **where):
+    row, = [r for r in load(table) if all(r[k] == v for k, v in where.items())]
+    return row
+
+
+def add(key, value, source, selector, fmt='.2f'):
+    if key in claims or not key.isalpha():
+        raise ValueError(key)
+    claims[key] = (value, format(value, fmt), source, selector)
+
+
+def limits(prefix, values, source, selector, fmt='.2f'):
+    if len(values) != len(contexts):
+        raise ValueError(prefix)
+    for fn in (min, max):
+        add(prefix + fn.__name__.title(), fn(values), source, selector + ' ' + fn.__name__, fmt)
+
+
+def contrast(prefix, table, **where):
+    row = one(table, **where)
+    fields = ('change', 'lower', 'upper') if table == 'distances' else ('difference', 'lo', 'hi')
+    for suffix, field in zip(('', 'Low', 'High'), fields):
+        add(prefix + suffix, 100 * float(row[field]), table, f'{where} {field} x100')
+
+
+def benchmark():
+    for role in ('development', 'test'):
+        r = one('benchmark', split=role)
+        for field, suffix in [('distinct_sites', 'Sites'), ('duplexes', 'Pairs'), ('observations', 'Rows')]:
+            add(role.title() + suffix, int(r[field]), 'benchmark', role + ' ' + field, ',d')
+    for t in contexts:
+        row = one('training', Dataset=t)
+        for k in ('train', 'validation', 'test', 'benchmark_total', 'eligible_neural_training'):
+            add(t + k.title().replace('_', ''), int(row[k]), 'training', t + ' ' + k, ',d')
+        if sum(int(row[k]) for k in ('train','validation','test')) != int(row['benchmark_total']):
+            raise ValueError(t)
+    for name, col in [('AllObservations', 'benchmark_total'), ('Eligible', 'eligible_neural_training')]:
+        add(name, sum(int(r[col]) for r in load('training')), 'training', 'sum ' + col, ',d')
+
+
+def development():
+    for m in scores:
+        label = 'AUROC' if m == 'auroc' else 'FOne'
+        values = []
+        for t in contexts:
+            path = ROOT / 'experiments/runs/step11/seed_curve' / t / 'd_avg.csv'
+            with path.open() as f:
+                r, = [r for r in csv.DictReader(f) if r['model'] == 'predictor' and r['metric'] == m]
+            values.append(100 * float(r['median']))
+        limits('Seeds' + label, values, 'experiments/runs/step11/seed_curve/*/d_avg.csv', m + ' median x100')
+        for ref, prefix in [('baseline', 'Picture'), ('shuffled_picture', 'Spatial')]:
+            rows = [one('picture_combined' if t == 'Combined' else 'picture_tissues',
+                        tissue=t, reference=ref, metric=m) for t in contexts]
+            if min(float(r['lower']) for r in rows) <= 0:
+                raise ValueError('Check picture interval claims')
+            limits(prefix + label, [100 * float(r['difference']) for r in rows],
+                   'picture_tissues + picture_combined', ref + ' ' + m + ' difference x100')
+        for name, group in [('Spacing','spacing'), ('Neighbor','neighbor_after_spacing'),
+                            ('Features','other_annotations')]:
+            contrast(name + label, 'distances', endpoint='mean', metric=m, contrast=group)
+    contrast('Within', 'distances', endpoint='mean', metric='within_auc', contrast='neighbor_after_spacing')
+    for call in ('FP','TN'):
+        rows = [one('patterns', context=t, kind='all', call=call) for t in contexts]
+        add('Upstream' + call, 100 * sum(int(r['previous_UA']) for r in rows) / sum(int(r['n']) for r in rows),
+            'patterns', call + ' pooled preceding UA percent', '.1f')
+
+
+def human():
+    for m, label in zip(scores, ('AUROC','FOne')):
+        for model, name in [('AdarEdit','Reference'),('human','Final')]:
+            values = [float(one('human', context=t, model=model)[m]) for t in contexts]
+            limits(name + label, values, 'human', model + ' ' + m, '.4f')
+        for ref, name in [('AdarEdit','Gain'), ('equal3','Fitted')]:
+            contrast(name + label, 'human_paired', context='mean', metric=m, model='human', reference=ref)
+        for model in 'ABC':
+            value = float(one('human', context='mean', model=model)[m])
+            add('Window' + model + label, value, 'human', model + ' mean ' + m, '.4f')
+        r = one('human_paired', context='mean', metric=m, model='C', reference='A')
+        add('Deficit' + label, -100 * float(r['difference']), 'human_paired', 'A minus C ' + m + ' x100')
+
+    def total(model, column='errors'):
+        return sum(int(float(one('human', context=t, model=model)[column])) for t in contexts)
+
+    a, b = total('AdarEdit'), total('human')
+    if total('human', 'n') != claims['TestRows'][0]:
+        raise ValueError('Human coverage')
+    for name, value, label in [('BaseErrors', a, 'AdarEdit'), ('FinalErrors', b, 'human'),
+                               ('Recovered', total('B') - total('C'), 'B minus C'),
+                               ('Extra', total('B') - total('A'), 'B minus A')]:
+        add(name, value, 'human', label + ' total errors', ',d')
+    for kind in ('fp','fn'):
+        add('Fewer' + kind.upper(), total('AdarEdit', kind) - total('human', kind), 'human',
+            'AdarEdit minus human ' + kind, ',d')
+    for name, fmt in [('Decrease', '.1f'), ('Headline', '.0f')]:
+        add(name, 100 * (a - b) / a, 'human', 'relative reduction in total errors x100', fmt)
+
+
+def transfer():
+    for t in species:
+        r = one('species', context=t, model='transfer')
+        for col in ('n','clusters'):
+            add(t + col.title(), int(r[col]), 'species', t + ' ' + col, ',d')
+        for model, label in [('transfer','Final'),('artery_reference','Artery'),('own_reference','Own')]:
+            row = one('species', context=t, model=model)
+            if row['n'] != r['n'] or row['clusters'] != r['clusters']:
+                raise ValueError('Species coverage')
+            add(t + label, float(row['auroc']), 'species', t + ' ' + model + ' auroc', '.4f')
+            if model != 'transfer':
+                contrast(t + label + 'Gain', 'species_paired', context=t, model='transfer',
+                         reference=model, metric='auroc')
+    add('Matched', sum(claims[t + 'N'][0] for t in species), 'species', 'total matched sites', ',d')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    benchmark()
+    development()
+    human()
+    transfer()
+
+    out = io.StringIO()
+    ledger = csv.writer(out, lineterminator='\n')
+    ledger.writerow(['macro','value','display','source','selector'])
+    lines = ['% Generated by scripts/build_biology_claims.py']
+    for name, row in claims.items():
+        ledger.writerow(['Bio' + name, *row])
+        lines.append(r'\newcommand{\Bio' + name + '}{' + row[1] + '}')
+    for name, text in [('biology_claims.csv', out.getvalue()), ('biology_claims.tex', '\n'.join(lines)+'\n')]:
+        path = PAPER / name
+        if args.check:
+            if text != path.read_text():
+                raise ValueError('Stale ' + name)
+        else:
+            path.write_text(text)
+    print(len(claims), 'aggregate values verified')
+
+
+if __name__ == '__main__':
+    main()

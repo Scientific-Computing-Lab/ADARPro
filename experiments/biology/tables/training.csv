@@ -1,0 +1,6 @@
+Dataset,train,validation,test,benchmark_total,eligible_neural_training
+Artery,15294,3876,4792,23962,38935
+Brain,15625,3766,4566,23957,39075
+Combined,15305,3793,4864,23962,49789
+Liver,12485,3024,4150,19659,30445
+MuscleSkeletal,4679,1288,1425,7392,43383

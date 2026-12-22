@@ -1,0 +1,11 @@
+context,error,baseline,corrected,introduced,remaining
+Artery,FN,904,129,110,885
+Artery,FP,1044,188,114,970
+Brain,FN,939,153,75,861
+Brain,FP,962,144,120,938
+Liver,FN,754,97,102,759
+Liver,FP,885,162,81,804
+MuscleSkeletal,FN,412,43,72,441
+MuscleSkeletal,FP,365,115,34,284
+Combined,FN,800,59,120,861
+Combined,FP,909,202,56,763
