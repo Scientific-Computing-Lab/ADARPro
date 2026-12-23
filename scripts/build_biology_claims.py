@@ -183,6 +183,34 @@ def within_duplex():
                     f'{scheme} {t} {field}', '.2f' if field.endswith('_pp') else '.4f')
 
 
+def duplex_decomposition():
+    """Report means of dataset-specific partitions. Gains and gaps are already in points."""
+    for context, prefix in (('mean5', 'Partition'), ('mean4', 'PartitionTissues')):
+        parts = {k: one('duplex_decomposition', context=context, comparison=k)
+                 for k in ('within', 'between', 'pooled')}
+        gaps = one('duplex_gaps', context=context)
+        if not math.isclose(sum(float(parts[k]['share_pct']) for k in ('within', 'between')),
+                            100, rel_tol=0, abs_tol=1e-10):
+            raise ValueError('Comparison shares ' + context)
+        for kind, row in parts.items():
+            name = prefix + kind.title()
+            fields = [('AdarEdit_auc', 'Reference', '.5f'), ('ADARpro_auc', 'Final', '.5f'),
+                      ('gain_pp', 'Gain', '.2f'), ('AdarEdit_ranking_error_pct', 'ReferenceError', '.2f'),
+                      ('ADARpro_ranking_error_pct', 'FinalError', '.2f')]
+            if kind != 'pooled':
+                fields.append(('share_pct', 'Share', '.2f'))
+            for field, label, fmt in fields:
+                add(name + label, float(row[field]), 'duplex_decomposition',
+                    f'{context} {kind} {field}', fmt)
+        for model, label in (('AdarEdit', 'Reference'), ('ADARpro', 'Final')):
+            field = model + '_gap_pp'
+            gap = float(gaps[field])
+            difference = float(parts['within'][model + '_auc']) - float(parts['between'][model + '_auc'])
+            if not math.isclose(gap, 100 * difference, rel_tol=0, abs_tol=1e-10):
+                raise ValueError('Within-minus-between gap ' + context + ' ' + model)
+            add(prefix + label + 'Gap', gap, 'duplex_gaps', f'{context} {field}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
@@ -192,6 +220,7 @@ def main():
     human()
     transfer()
     within_duplex()
+    duplex_decomposition()
 
     out = io.StringIO()
     ledger = csv.writer(out, lineterminator='\n')
