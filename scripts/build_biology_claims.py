@@ -2,6 +2,7 @@
 import argparse
 import csv
 import io
+import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,6 +133,56 @@ def transfer():
     add('Matched', sum(claims[t + 'N'][0] for t in species), 'species', 'total matched sites', ',d')
 
 
+def within_duplex():
+    """Keep final model comparisons separate from the development BioWithin contrast."""
+    coverage = load('within_duplex_coverage')
+    if sorted(r['context'] for r in coverage) != sorted(contexts):
+        raise ValueError('Within-duplex coverage roster')
+    for row in coverage:
+        t = row['context']
+        c = {k: int(v) for k, v in row.items() if k != 'context'}
+        if (min(c.values()) < 0 or c['eligible'] == 0
+                or c['eligible'] + c['high_only'] + c['low_only'] != c['duplexes']
+                or c['comparisons'] < max(c['included_high'], c['included_low'])):
+            raise ValueError('Within-duplex counts ' + t)
+        high = c['included_high'] + c['excluded_high']
+        low = c['included_low'] + c['excluded_low']
+        for model in ('AdarEdit', 'human'):
+            ref = one('human', context=t, model=model)
+            if (high + low != c['sites'] or c['sites'] != float(ref['n'])
+                    or high != float(ref['positives']) or c['duplexes'] != float(ref['clusters'])):
+                raise ValueError('Within-duplex coverage ' + t + ' ' + model)
+        for k, v in c.items():
+            add('Duplex' + t + k.title().replace('_', ''), v, 'within_duplex_coverage', t + ' ' + k, ',d')
+
+    rows = load('within_auc')
+    schemes = {'equal_duplex': '', 'comparison_weighted': 'Weighted'}
+    groups = {**{t: t for t in contexts}, 'mean5': '', 'mean4': 'Tissues'}
+    index = {(r['weighting'], r['context']): r for r in rows}
+    if len(index) != len(rows) or set(index) != {(s, t) for s in schemes for t in groups}:
+        raise ValueError('Within-duplex AUROC roster')
+    fields = {'AdarEdit': 'Reference', 'ADARpro': 'Final', 'delta_pp': 'Gain',
+              'lower95_pp': 'GainLow', 'upper95_pp': 'GainHigh'}
+    for scheme, weight in schemes.items():
+        for t, label in groups.items():
+            r = index[scheme, t]
+            v = {k: float(r[k]) for k in fields}
+            if (not 0 <= v['AdarEdit'] <= 1 or not 0 <= v['ADARpro'] <= 1
+                    or not -100 <= v['lower95_pp'] <= v['upper95_pp'] <= 100
+                    or not math.isclose(v['delta_pp'], 100 * (v['ADARpro'] - v['AdarEdit']),
+                                        rel_tol=0, abs_tol=1e-10)):
+                raise ValueError('Within-duplex contrast ' + scheme + ' ' + t)
+            if t in ('mean4', 'mean5'):
+                members = contexts if t == 'mean5' else contexts[:-1]
+                for field in ('AdarEdit', 'ADARpro', 'delta_pp'):
+                    mean = sum(float(index[scheme, m][field]) for m in members) / len(members)
+                    if not math.isclose(v[field], mean, rel_tol=0, abs_tol=1e-10):
+                        raise ValueError('Within-duplex mean ' + scheme + ' ' + t + ' ' + field)
+            for field, suffix in fields.items():
+                add('Duplex' + weight + label + suffix, v[field], 'within_auc',
+                    f'{scheme} {t} {field}', '.2f' if field.endswith('_pp') else '.4f')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
@@ -140,6 +191,7 @@ def main():
     development()
     human()
     transfer()
+    within_duplex()
 
     out = io.StringIO()
     ledger = csv.writer(out, lineterminator='\n')

@@ -137,3 +137,123 @@ BioStrongylocentrotusOwnGain,-1.9319031998158431,-1.93,species_paired,"{'context
 BioStrongylocentrotusOwnGainLow,-9.560553592123979,-9.56,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} lo x100"
 BioStrongylocentrotusOwnGainHigh,3.9052785396441374,3.91,species_paired,"{'context': 'Strongylocentrotus', 'model': 'transfer', 'reference': 'own_reference', 'metric': 'auroc'} hi x100"
 BioMatched,4771,"4,771",species,total matched sites
+BioDuplexArterySites,4792,"4,792",within_duplex_coverage,Artery sites
+BioDuplexArteryDuplexes,151,151,within_duplex_coverage,Artery duplexes
+BioDuplexArteryEligible,138,138,within_duplex_coverage,Artery eligible
+BioDuplexArteryHighOnly,1,1,within_duplex_coverage,Artery high_only
+BioDuplexArteryLowOnly,12,12,within_duplex_coverage,Artery low_only
+BioDuplexArteryIncludedHigh,2557,"2,557",within_duplex_coverage,Artery included_high
+BioDuplexArteryIncludedLow,2030,"2,030",within_duplex_coverage,Artery included_low
+BioDuplexArteryExcludedHigh,13,13,within_duplex_coverage,Artery excluded_high
+BioDuplexArteryExcludedLow,192,192,within_duplex_coverage,Artery excluded_low
+BioDuplexArteryComparisons,35811,"35,811",within_duplex_coverage,Artery comparisons
+BioDuplexBrainSites,4566,"4,566",within_duplex_coverage,Brain sites
+BioDuplexBrainDuplexes,148,148,within_duplex_coverage,Brain duplexes
+BioDuplexBrainEligible,136,136,within_duplex_coverage,Brain eligible
+BioDuplexBrainHighOnly,1,1,within_duplex_coverage,Brain high_only
+BioDuplexBrainLowOnly,11,11,within_duplex_coverage,Brain low_only
+BioDuplexBrainIncludedHigh,2414,"2,414",within_duplex_coverage,Brain included_high
+BioDuplexBrainIncludedLow,1963,"1,963",within_duplex_coverage,Brain included_low
+BioDuplexBrainExcludedHigh,4,4,within_duplex_coverage,Brain excluded_high
+BioDuplexBrainExcludedLow,185,185,within_duplex_coverage,Brain excluded_low
+BioDuplexBrainComparisons,33690,"33,690",within_duplex_coverage,Brain comparisons
+BioDuplexLiverSites,4150,"4,150",within_duplex_coverage,Liver sites
+BioDuplexLiverDuplexes,130,130,within_duplex_coverage,Liver duplexes
+BioDuplexLiverEligible,119,119,within_duplex_coverage,Liver eligible
+BioDuplexLiverHighOnly,0,0,within_duplex_coverage,Liver high_only
+BioDuplexLiverLowOnly,11,11,within_duplex_coverage,Liver low_only
+BioDuplexLiverIncludedHigh,2346,"2,346",within_duplex_coverage,Liver included_high
+BioDuplexLiverIncludedLow,1639,"1,639",within_duplex_coverage,Liver included_low
+BioDuplexLiverExcludedHigh,0,0,within_duplex_coverage,Liver excluded_high
+BioDuplexLiverExcludedLow,165,165,within_duplex_coverage,Liver excluded_low
+BioDuplexLiverComparisons,31488,"31,488",within_duplex_coverage,Liver comparisons
+BioDuplexMuscleSkeletalSites,1425,"1,425",within_duplex_coverage,MuscleSkeletal sites
+BioDuplexMuscleSkeletalDuplexes,140,140,within_duplex_coverage,MuscleSkeletal duplexes
+BioDuplexMuscleSkeletalEligible,98,98,within_duplex_coverage,MuscleSkeletal eligible
+BioDuplexMuscleSkeletalHighOnly,8,8,within_duplex_coverage,MuscleSkeletal high_only
+BioDuplexMuscleSkeletalLowOnly,34,34,within_duplex_coverage,MuscleSkeletal low_only
+BioDuplexMuscleSkeletalIncludedHigh,684,684,within_duplex_coverage,MuscleSkeletal included_high
+BioDuplexMuscleSkeletalIncludedLow,479,479,within_duplex_coverage,MuscleSkeletal included_low
+BioDuplexMuscleSkeletalExcludedHigh,81,81,within_duplex_coverage,MuscleSkeletal excluded_high
+BioDuplexMuscleSkeletalExcludedLow,181,181,within_duplex_coverage,MuscleSkeletal excluded_low
+BioDuplexMuscleSkeletalComparisons,2996,"2,996",within_duplex_coverage,MuscleSkeletal comparisons
+BioDuplexCombinedSites,4864,"4,864",within_duplex_coverage,Combined sites
+BioDuplexCombinedDuplexes,179,179,within_duplex_coverage,Combined duplexes
+BioDuplexCombinedEligible,167,167,within_duplex_coverage,Combined eligible
+BioDuplexCombinedHighOnly,0,0,within_duplex_coverage,Combined high_only
+BioDuplexCombinedLowOnly,12,12,within_duplex_coverage,Combined low_only
+BioDuplexCombinedIncludedHigh,2539,"2,539",within_duplex_coverage,Combined included_high
+BioDuplexCombinedIncludedLow,2125,"2,125",within_duplex_coverage,Combined included_low
+BioDuplexCombinedExcludedHigh,0,0,within_duplex_coverage,Combined excluded_high
+BioDuplexCombinedExcludedLow,200,200,within_duplex_coverage,Combined excluded_low
+BioDuplexCombinedComparisons,29674,"29,674",within_duplex_coverage,Combined comparisons
+BioDuplexArteryReference,0.9519419169825213,0.9519,within_auc,equal_duplex Artery AdarEdit
+BioDuplexArteryFinal,0.9812758196657194,0.9813,within_auc,equal_duplex Artery ADARpro
+BioDuplexArteryGain,2.933390268319793,2.93,within_auc,equal_duplex Artery delta_pp
+BioDuplexArteryGainLow,2.2879031065884887,2.29,within_auc,equal_duplex Artery lower95_pp
+BioDuplexArteryGainHigh,3.6324817840312202,3.63,within_auc,equal_duplex Artery upper95_pp
+BioDuplexBrainReference,0.9557109425057353,0.9557,within_auc,equal_duplex Brain AdarEdit
+BioDuplexBrainFinal,0.983402184911737,0.9834,within_auc,equal_duplex Brain ADARpro
+BioDuplexBrainGain,2.769124240600174,2.77,within_auc,equal_duplex Brain delta_pp
+BioDuplexBrainGainLow,2.1352113031789077,2.14,within_auc,equal_duplex Brain lower95_pp
+BioDuplexBrainGainHigh,3.483089853765614,3.48,within_auc,equal_duplex Brain upper95_pp
+BioDuplexLiverReference,0.9303958356289785,0.9304,within_auc,equal_duplex Liver AdarEdit
+BioDuplexLiverFinal,0.978999354148518,0.9790,within_auc,equal_duplex Liver ADARpro
+BioDuplexLiverGain,4.8603518519539595,4.86,within_auc,equal_duplex Liver delta_pp
+BioDuplexLiverGainLow,3.957570505888607,3.96,within_auc,equal_duplex Liver lower95_pp
+BioDuplexLiverGainHigh,5.872036439759829,5.87,within_auc,equal_duplex Liver upper95_pp
+BioDuplexMuscleSkeletalReference,0.9117793834906626,0.9118,within_auc,equal_duplex MuscleSkeletal AdarEdit
+BioDuplexMuscleSkeletalFinal,0.9790039713203289,0.9790,within_auc,equal_duplex MuscleSkeletal ADARpro
+BioDuplexMuscleSkeletalGain,6.722458782966608,6.72,within_auc,equal_duplex MuscleSkeletal delta_pp
+BioDuplexMuscleSkeletalGainLow,3.9966211740912128,4.00,within_auc,equal_duplex MuscleSkeletal lower95_pp
+BioDuplexMuscleSkeletalGainHigh,9.82589431901737,9.83,within_auc,equal_duplex MuscleSkeletal upper95_pp
+BioDuplexCombinedReference,0.9564092508057541,0.9564,within_auc,equal_duplex Combined AdarEdit
+BioDuplexCombinedFinal,0.9808294468182592,0.9808,within_auc,equal_duplex Combined ADARpro
+BioDuplexCombinedGain,2.4420196012504642,2.44,within_auc,equal_duplex Combined delta_pp
+BioDuplexCombinedGainLow,1.889477745236155,1.89,within_auc,equal_duplex Combined lower95_pp
+BioDuplexCombinedGainHigh,3.0368089781419854,3.04,within_auc,equal_duplex Combined upper95_pp
+BioDuplexReference,0.9412474658827303,0.9412,within_auc,equal_duplex mean5 AdarEdit
+BioDuplexFinal,0.9807021553729125,0.9807,within_auc,equal_duplex mean5 ADARpro
+BioDuplexGain,3.9454689490182,3.95,within_auc,equal_duplex mean5 delta_pp
+BioDuplexGainLow,3.327856290199937,3.33,within_auc,equal_duplex mean5 lower95_pp
+BioDuplexGainHigh,4.608624120669072,4.61,within_auc,equal_duplex mean5 upper95_pp
+BioDuplexTissuesReference,0.9374570196519745,0.9375,within_auc,equal_duplex mean4 AdarEdit
+BioDuplexTissuesFinal,0.9806703325115758,0.9807,within_auc,equal_duplex mean4 ADARpro
+BioDuplexTissuesGain,4.321331285960134,4.32,within_auc,equal_duplex mean4 delta_pp
+BioDuplexTissuesGainLow,3.5726139760512017,3.57,within_auc,equal_duplex mean4 lower95_pp
+BioDuplexTissuesGainHigh,5.154759389628616,5.15,within_auc,equal_duplex mean4 upper95_pp
+BioDuplexWeightedArteryReference,0.9468878277624194,0.9469,within_auc,comparison_weighted Artery AdarEdit
+BioDuplexWeightedArteryFinal,0.9801178408868784,0.9801,within_auc,comparison_weighted Artery ADARpro
+BioDuplexWeightedArteryGain,3.323001312445896,3.32,within_auc,comparison_weighted Artery delta_pp
+BioDuplexWeightedArteryGainLow,2.728539679079532,2.73,within_auc,comparison_weighted Artery lower95_pp
+BioDuplexWeightedArteryGainHigh,3.958358164770903,3.96,within_auc,comparison_weighted Artery upper95_pp
+BioDuplexWeightedBrainReference,0.9544672009498367,0.9545,within_auc,comparison_weighted Brain AdarEdit
+BioDuplexWeightedBrainFinal,0.9825170673790442,0.9825,within_auc,comparison_weighted Brain ADARpro
+BioDuplexWeightedBrainGain,2.8049866429207477,2.80,within_auc,comparison_weighted Brain delta_pp
+BioDuplexWeightedBrainGainLow,2.1965730399694707,2.20,within_auc,comparison_weighted Brain lower95_pp
+BioDuplexWeightedBrainGainHigh,3.447933237215404,3.45,within_auc,comparison_weighted Brain upper95_pp
+BioDuplexWeightedLiverReference,0.9293381605691057,0.9293,within_auc,comparison_weighted Liver AdarEdit
+BioDuplexWeightedLiverFinal,0.9777057926829268,0.9777,within_auc,comparison_weighted Liver ADARpro
+BioDuplexWeightedLiverGain,4.836763211382114,4.84,within_auc,comparison_weighted Liver delta_pp
+BioDuplexWeightedLiverGainLow,4.065862305186216,4.07,within_auc,comparison_weighted Liver lower95_pp
+BioDuplexWeightedLiverGainHigh,5.640382917728266,5.64,within_auc,comparison_weighted Liver upper95_pp
+BioDuplexWeightedMuscleSkeletalReference,0.9165554072096128,0.9166,within_auc,comparison_weighted MuscleSkeletal AdarEdit
+BioDuplexWeightedMuscleSkeletalFinal,0.9769692923898531,0.9770,within_auc,comparison_weighted MuscleSkeletal ADARpro
+BioDuplexWeightedMuscleSkeletalGain,6.041388518024032,6.04,within_auc,comparison_weighted MuscleSkeletal delta_pp
+BioDuplexWeightedMuscleSkeletalGainLow,3.9998376623376624,4.00,within_auc,comparison_weighted MuscleSkeletal lower95_pp
+BioDuplexWeightedMuscleSkeletalGainHigh,8.34894402552281,8.35,within_auc,comparison_weighted MuscleSkeletal upper95_pp
+BioDuplexWeightedCombinedReference,0.9510008761879086,0.9510,within_auc,comparison_weighted Combined AdarEdit
+BioDuplexWeightedCombinedFinal,0.9807238660106491,0.9807,within_auc,comparison_weighted Combined ADARpro
+BioDuplexWeightedCombinedGain,2.972298982274044,2.97,within_auc,comparison_weighted Combined delta_pp
+BioDuplexWeightedCombinedGainLow,2.3836545852083932,2.38,within_auc,comparison_weighted Combined lower95_pp
+BioDuplexWeightedCombinedGainHigh,3.5947252333701325,3.59,within_auc,comparison_weighted Combined upper95_pp
+BioDuplexWeightedReference,0.9396498945357766,0.9396,within_auc,comparison_weighted mean5 AdarEdit
+BioDuplexWeightedFinal,0.9796067718698703,0.9796,within_auc,comparison_weighted mean5 ADARpro
+BioDuplexWeightedGain,3.9956877334093672,4.00,within_auc,comparison_weighted mean5 delta_pp
+BioDuplexWeightedGainLow,3.4763701718179836,3.48,within_auc,comparison_weighted mean5 lower95_pp
+BioDuplexWeightedGainHigh,4.549709021127889,4.55,within_auc,comparison_weighted mean5 upper95_pp
+BioDuplexWeightedTissuesReference,0.9368121491227437,0.9368,within_auc,comparison_weighted mean4 AdarEdit
+BioDuplexWeightedTissuesFinal,0.9793274983346756,0.9793,within_auc,comparison_weighted mean4 ADARpro
+BioDuplexWeightedTissuesGain,4.251534921193198,4.25,within_auc,comparison_weighted mean4 delta_pp
+BioDuplexWeightedTissuesGainLow,3.6252370296563674,3.63,within_auc,comparison_weighted mean4 lower95_pp
+BioDuplexWeightedTissuesGainHigh,4.927650547107017,4.93,within_auc,comparison_weighted mean4 upper95_pp

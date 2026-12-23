@@ -1,0 +1,6 @@
+context,sites,duplexes,eligible,high_only,low_only,included_high,included_low,excluded_high,excluded_low,comparisons
+Artery,4792,151,138,1,12,2557,2030,13,192,35811
+Brain,4566,148,136,1,11,2414,1963,4,185,33690
+Liver,4150,130,119,0,11,2346,1639,0,165,31488
+MuscleSkeletal,1425,140,98,8,34,684,479,81,181,2996
+Combined,4864,179,167,0,12,2539,2125,0,200,29674
